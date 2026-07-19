@@ -84,6 +84,9 @@
             <button class="tool-btn" id="btn-measure" title="Cetvel (mesafe ölç)">
                 <span class="icon">&#128207;</span>
             </button>
+            <button class="tool-btn" id="btn-los" title="Görüş profili: kule ve hedefe tıkla — arazi engelini kanıtlar">
+                <span class="icon">&#128207;&#8599;</span>
+            </button>
             <button class="tool-btn" id="btn-anno-arrow" title="Ok (kuyruktan uca tıkla)">
                 <span class="icon">&#8599;</span>
             </button>
@@ -278,7 +281,9 @@
                 
                 // Olay dinleyiciler
                 map.on('click', function(e) {
-                    if (isShapeMode(drawMode)) {
+                    if (drawMode === 'los') {
+                        losClick(e.lngLat);
+                    } else if (isShapeMode(drawMode)) {
                         handleShapeClick(e.lngLat);
                     } else if (drawMode && drawMode !== 'idle') {
                         addDrawPoint(e.lngLat);
@@ -1746,14 +1751,14 @@
             var startB = bearing - beam / 2, endB = bearing + beam / 2;
             var i0 = Math.floor(startB / RAY_STEP_DEG);
             var i1 = Math.ceil(endB / RAY_STEP_DEG);
-            var rings = [];
+            var rings = [], blocked = [], nVis = 0, nTot = 0;
 
             for (var gi = i0; gi < i1; gi++) {
                 var b1 = gi * RAY_STEP_DEG;                 // ızgaraya oturmuş kenarlar
                 var b2 = b1 + RAY_STEP_DEG;
                 var bm = (b1 + b2) / 2 * Math.PI / 180;
                 var sinA = Math.sin(bm), cosA = Math.cos(bm);
-                var maxTan = -1e9, runStart = -1;
+                var maxTan = -1e9, runStart = -1, blkStart = -1;
 
                 for (var s = 1; s <= steps; s++) {
                     var d = s * stepM;
@@ -1766,14 +1771,23 @@
                         var tt = (h - drop - hT) / d;
                         if (tt > maxTan) maxTan = tt;
                     }
+                    nTot++; if (vis) nVis++;
+
+                    // görülebilir koşu
                     if (vis && runStart < 0) runStart = Math.max(1, d - stepM);
                     if ((!vis || s === steps) && runStart >= 0) {
                         rings.push(wedgeRing(lat, lng, b1, b2, runStart, vis ? d : d - stepM, latCos));
                         runStart = -1;
                     }
+                    // engellenen koşu (gölge) — doğrulanabilir olsun diye ayrıca çizilir
+                    if (!vis && blkStart < 0) blkStart = Math.max(1, d - stepM);
+                    if ((vis || s === steps) && blkStart >= 0) {
+                        blocked.push(wedgeRing(lat, lng, b1, b2, blkStart, vis ? d - stepM : d, latCos));
+                        blkStart = -1;
+                    }
                 }
             }
-            return rings;
+            return { vis: rings, blocked: blocked, pct: nTot ? Math.round(100 * nVis / nTot) : 0 };
         }
 
         function applyTerrainToSectors() {
@@ -1792,19 +1806,25 @@
             var loads = targets.map(function(f) { return ensureDemFor(f.src.lat, f.src.lng, R, z); });
 
             Promise.all(loads).then(function() {
-                var done = 0;
+                var done = 0, pctSum = 0, failed = 0;
                 for (var i = 0; i < targets.length; i++) {
                     var f = targets[i], s = f.src;
                     var beam = (f.mode === 'unknown') ? 360 : SECTOR_BEAM;
                     var bearing = (f.mode === 'unknown') ? 0 : (typeof s.az === 'number' && s.az >= 0 ? s.az : 0);
-                    var rings = coneVisibleRings(s.lat, s.lng, bearing, beam,
+                    var out = coneVisibleRings(s.lat, s.lng, bearing, beam,
                         f.mode === 'candidate' ? R * 0.85 : (f.mode === 'unknown' ? R * 0.7 : R), z);
-                    if (rings && rings.length) { f.rings = rings; done++; }
+                    if (!out) { failed++; continue; }     // DEM okunamadı
+                    f.rings = out.vis;
+                    f.blockedRings = out.blocked;
+                    f.visPct = out.pct;
+                    pctSum += out.pct; done++;
                 }
                 renderSectors();
+                var avg = done ? Math.round(pctSum / done) : 0;
                 document.getElementById('overlay-info').textContent =
-                    'Arazi engeli uygulandı: ' + done + ' sektör' +
-                    (capped ? ' (ilk ' + SECTOR_TERRAIN_CAP + ' ile sınırlandı)' : '') +
+                    'Arazi engeli: ' + done + ' sektör · ortalama görünür %' + avg +
+                    (failed ? ' · ' + failed + ' sektörde yükseklik verisi YOK' : '') +
+                    (capped ? ' · ilk ' + SECTOR_TERRAIN_CAP + ' ile sınırlı' : '') +
                     ' · anten ' + SECTOR_ANT_H + ' m';
             });
         }
@@ -1812,7 +1832,11 @@
         function toggleSectorTerrain(on) {
             SECTOR_TERRAIN = on;
             if (!on) {
-                for (var i = 0; i < sectorFeatures.length; i++) sectorFeatures[i].rings = null;
+                for (var i = 0; i < sectorFeatures.length; i++) {
+                    sectorFeatures[i].rings = null;
+                    sectorFeatures[i].blockedRings = null;
+                    sectorFeatures[i].visPct = null;
+                }
                 renderSectors();
             } else {
                 applyTerrainToSectors();
@@ -1880,19 +1904,29 @@
 
             var feats = [], lbls = [];
             sectorFeatures.forEach(function(s) {
-                // Arazi kırpması varsa çok parçalı (görülebilir dilimcikler), yoksa tek koni
-                var polys = (s.rings && s.rings.length) ? s.rings : [s.ring];
+                var clipped = !!(s.rings && s.rings.length);
+
+                // Gölge (arazinin engellediği kısım) — önce çizilir, altta kalır
+                if (clipped && s.blockedRings) {
+                    for (var b = 0; b < s.blockedRings.length; b++)
+                        feats.push({ type: 'Feature',
+                            properties: { color: '#8a1f1f', mode: 'blocked', op: 0.16, w: 0 },
+                            geometry: { type: 'Polygon', coordinates: [s.blockedRings[b]] } });
+                }
+
+                // Görülebilir kısım (kırpılmışsa çok parçalı, değilse tek koni)
+                var polys = clipped ? s.rings : [s.ring];
                 var props = { color: s.color, mode: s.mode,
                     op: s.mode === 'measured' ? 0.30 : (s.mode === 'candidate' ? 0.13 : 0.10),
-                    // kırpılmış parçalarda kenar çizgisi gürültü yapmasın
-                    w: (s.rings && s.rings.length) ? 0 : (s.mode === 'measured' ? 1.8 : 1.0) };
+                    w: clipped ? 0 : (s.mode === 'measured' ? 1.8 : 1.0) };
                 for (var i = 0; i < polys.length; i++)
                     feats.push({ type: 'Feature', properties: props,
                         geometry: { type: 'Polygon', coordinates: [polys[i]] } });
 
                 if (s.label) {
                     var ref = s.ring || polys[0];
-                    lbls.push({ type: 'Feature', properties: { label: s.label },
+                    var lab = s.label + (typeof s.visPct === 'number' ? ' · görünür %' + s.visPct : '');
+                    lbls.push({ type: 'Feature', properties: { label: lab },
                         geometry: { type: 'Point', coordinates: ref[Math.floor(ref.length / 2)] } });
                 }
             });
@@ -1915,6 +1949,119 @@
                 layout: withFont({ 'text-field': ['get', 'label'], 'text-size': 11,
                     'text-allow-overlap': false, 'text-optional': true }),
                 paint: { 'text-color': '#222222', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+        }
+
+        // ==================== GÖRÜŞ PROFİLİ (İKİ NOKTA ARASI KANIT) ====================
+        // Kule ve hedefe tıklanır; aradaki arazi kesiti örneklenir ve görüş hattının
+        // açık mı kapalı mı olduğu, engel varsa NEREDE ve NE KADAR olduğu raporlanır.
+        // Sektör konisi "şu yöne bakıyor" der; bu araç "şu noktayı görüyor mu" sorusunu
+        // tek tek, gerekçesiyle yanıtlar.
+
+        var losA = null;   // {lat,lng}
+
+        function losClick(lngLat) {
+            if (!losA) {
+                losA = { lat: lngLat.lat, lng: lngLat.lng };
+                document.getElementById('overlay-info').textContent =
+                    'Görüş profili: kule seçildi — şimdi hedefe tıklayın (Esc iptal)';
+                return;
+            }
+            var B = { lat: lngLat.lat, lng: lngLat.lng };
+            runLosProfile(losA, B);
+            losA = null;
+            drawMode = null;
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+            map.getCanvas().style.cursor = '';
+        }
+
+        function runLosProfile(A, B) {
+            var latCos = Math.max(0.2, Math.cos(A.lat * Math.PI / 180));
+            var dN = (B.lat - A.lat) * 111320;
+            var dE = (B.lng - A.lng) * 111320 * latCos;
+            var D = Math.sqrt(dN * dN + dE * dE);
+            if (D < 30) { document.getElementById('overlay-info').textContent = 'Görüş profili: iki nokta çok yakın'; return; }
+
+            var z = D <= 6000 ? 13 : 12;
+            document.getElementById('overlay-info').textContent = 'Görüş profili: yükseklik verisi alınıyor...';
+
+            ensureDemFor((A.lat + B.lat) / 2, (A.lng + B.lng) / 2, D * 0.62 + 500, z).then(function() {
+                var h0 = demElev(z, A.lat, A.lng);
+                var hB = demElev(z, B.lat, B.lng);
+                if (h0 === null || hB === null) {
+                    document.getElementById('overlay-info').textContent = 'Görüş profili: yükseklik verisi yok';
+                    return;
+                }
+                var hT = h0 + SECTOR_ANT_H, rxH = 1.5, effRe = 6371000 * 4 / 3;
+                var steps = Math.max(60, Math.min(600, Math.round(D / 12)));
+                var worst = null, blockedAt = null;
+
+                for (var s = 1; s < steps; s++) {
+                    var f = s / steps, d = D * f;
+                    var la = A.lat + (B.lat - A.lat) * f;
+                    var lo = A.lng + (B.lng - A.lng) * f;
+                    var h = demElev(z, la, lo);
+                    if (h === null) continue;
+                    var drop = d * d / (2 * effRe);
+                    // Kule ile hedefi birleştiren doğrunun bu mesafedeki yüksekliği
+                    var losH = hT + (hB + rxH - hT) * f;
+                    var clear = losH - (h - drop);          // pozitif = üstünden geçiyor
+                    if (worst === null || clear < worst.clear)
+                        worst = { clear: clear, d: d, h: h, lat: la, lng: lo };
+                    if (clear < 0 && blockedAt === null) blockedAt = d;
+                }
+
+                var visible = worst && worst.clear >= 0;
+                drawLosLine(A, B, visible, worst);
+
+                var msg;
+                if (visible) {
+                    msg = 'GÖRÜŞ AÇIK · ' + (D / 1000).toFixed(2) + ' km · en dar geçiş ' +
+                          Math.round(worst.clear) + ' m (' + (worst.d / 1000).toFixed(2) + ' km\'de)';
+                } else {
+                    msg = 'GÖRÜŞ KAPALI · ' + (D / 1000).toFixed(2) + ' km · engel ' +
+                          (worst.d / 1000).toFixed(2) + ' km\'de ' + Math.round(worst.h) +
+                          ' m sırt · hattın ' + Math.round(-worst.clear) + ' m üstünde' +
+                          ' · anten +' + Math.round(-worst.clear) + ' m olsaydı görürdü';
+                }
+                document.getElementById('overlay-info').textContent =
+                    msg + ' · kule zemin ' + Math.round(h0) + ' m + anten ' + SECTOR_ANT_H + ' m';
+                logToCSharp('info', 'LOS: ' + msg);
+            });
+        }
+
+        function drawLosLine(A, B, visible, worst) {
+            ['los-line', 'los-pts'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+                if (map.getSource(id)) map.removeSource(id);
+            });
+            var feats = [{ type: 'Feature', properties: { ok: visible ? 1 : 0 },
+                geometry: { type: 'LineString', coordinates: [[A.lng, A.lat], [B.lng, B.lat]] } }];
+            map.addSource('los-line', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
+            map.addLayer({ id: 'los-line', type: 'line', source: 'los-line',
+                paint: { 'line-width': 3,
+                    'line-color': ['case', ['==', ['get', 'ok'], 1], '#2e7d32', '#b3261e'],
+                    'line-dasharray': ['case', ['==', ['get', 'ok'], 1],
+                        ['literal', [1, 0]], ['literal', [2, 1.5]]] } });
+
+            var pts = [{ type: 'Feature', properties: { t: 'A' },
+                geometry: { type: 'Point', coordinates: [A.lng, A.lat] } },
+                { type: 'Feature', properties: { t: 'B' },
+                geometry: { type: 'Point', coordinates: [B.lng, B.lat] } }];
+            if (worst && !visible) pts.push({ type: 'Feature', properties: { t: 'X' },
+                geometry: { type: 'Point', coordinates: [worst.lng, worst.lat] } });
+            map.addSource('los-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } });
+            map.addLayer({ id: 'los-pts', type: 'circle', source: 'los-pts',
+                paint: { 'circle-radius': 6,
+                    'circle-color': ['case', ['==', ['get', 't'], 'X'], '#b3261e', '#1a1a1a'],
+                    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+        }
+
+        function clearLos() {
+            losA = null;
+            ['los-line', 'los-pts'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+                if (map.getSource(id)) map.removeSource(id);
+            });
         }
 
         // ==================== KAPSAMA (GÖRÜŞ ALANI / VIEWSHED) ANALİZİ ====================
@@ -2312,6 +2459,7 @@
         document.getElementById('btn-measure').addEventListener('click', function() {
             toggleDrawMode('measure', this);
         });
+        document.getElementById('btn-los').addEventListener('click', function() { toggleDrawMode('los', this); });
         document.getElementById('btn-anno-arrow').addEventListener('click', function() { toggleDrawMode('arrow', this); });
         document.getElementById('btn-anno-triangle').addEventListener('click', function() { toggleDrawMode('triangle', this); });
         document.getElementById('btn-anno-rect').addEventListener('click', function() { toggleDrawMode('rect', this); });
@@ -2345,7 +2493,8 @@
                 triangle: 'Üçgen: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
                 rect: 'Dikdörtgen: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
                 ellipse: 'Elips: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
-                bubble: 'Balon: bir köşeye tıkla, sonra karşı köşeye tıkla — metin sorulur (Esc iptal)'
+                bubble: 'Balon: bir köşeye tıkla, sonra karşı köşeye tıkla — metin sorulur (Esc iptal)',
+                los: 'Görüş profili: önce KULEYE, sonra HEDEFE tıkla (Esc iptal)'
             };
             document.getElementById('overlay-info').textContent = msgs[mode] || 'Çizim modu';
         }
@@ -2412,6 +2561,7 @@
         function cancelDraw() {
             drawMode = null;
             drawPoints = [];
+            losA = null;              // yarım kalan görüş profilini iptal et
             annoDraft = null;         // yarım kalan şekil taslağını iptal et
             clearMeasureLabels();
             if (map) {
@@ -2426,6 +2576,7 @@
             window._lastDrawGeojson = null;
             clearViewshed();          // kapsama analizini de temizle
             clearSectors();           // sektör konilerini temizle
+            clearLos();               // görüş profilini temizle
             annotations = [];         // tüm şekil ek açıklamalarını sil
             ['draw-line'].forEach(function(id) {
                 if (map.getLayer(id)) map.removeLayer(id);
