@@ -1000,7 +1000,8 @@ namespace MapsApp
                         name = p.Name, desc = p.Description,
                         timestamp = p.Timestamp != DateTime.MinValue
                             ? p.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss") : null,
-                        altitude = p.Altitude
+                        altitude = p.Altitude,
+                        az = p.Azimuth, cand = p.CandidateAzimuths
                     }).ToList();
 
                     if (layer.Visible) total += pointsData.Count;
@@ -1047,7 +1048,8 @@ namespace MapsApp
                             name = p.Name, desc = p.Description,
                             timestamp = p.Timestamp != DateTime.MinValue
                                 ? p.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss") : null,
-                            altitude = p.Altitude
+                            altitude = p.Altitude,
+                            az = p.Azimuth, cand = p.CandidateAzimuths
                         });
                     }
                     
@@ -1527,6 +1529,7 @@ namespace MapsApp
         public string Operator { get; set; }          // Vodafone / Turkcell / Avea
         public string Address { get; set; }           // baz adresi
         public int Azimuth { get; set; }              // -1 = bilinmiyor
+        public int[] CandidateAzimuths { get; set; }  // azimut yoksa: kulenin bilinen sektör yönleri
         public bool AddressAmbiguous { get; set; }    // adres yedeğinde çoklu koordinat
         public string SubscriberNumber { get; set; }  // BAZ bu numaraya ait
         public string OtherNumber { get; set; }       // görüşülen taraf
@@ -1538,7 +1541,7 @@ namespace MapsApp
         {
             Name = ""; Description = ""; CellId = ""; CellCode = ""; Operator = "";
             Address = ""; SubscriberNumber = ""; OtherNumber = ""; RecordType = "";
-            Imei = ""; Duration = ""; Azimuth = -1;
+            Imei = ""; Duration = ""; Azimuth = -1; CandidateAzimuths = new int[0];
         }
     }
     

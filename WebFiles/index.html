@@ -823,6 +823,7 @@
             if (allPoints.length > 0) updatePinLayer(allPoints);
             if (window._satBuildingsOn) addSatBuildings(); // 3D binalar stil geçişinde korunur
             if (window._lastViewshed) addViewshedOverlay(window._lastViewshed); // kapsama korunur
+            renderSectors();     // sektör konileri stil geçişinde korunur
             renderAnnotations(); // şekil ek açıklamaları stil geçişinde de korunur
             if (window._lastRouteData) drawRoute(window._lastRouteData);
             if (window._lastDrawGeojson) {
@@ -1042,6 +1043,8 @@
                             layerIcon: p.layerIcon || 'damla',
                             origLat: (p.origLat !== undefined ? p.origLat : p.lat),
                             origLng: (p.origLng !== undefined ? p.origLng : p.lng),
+                            az: (typeof p.az === 'number') ? p.az : -1,
+                            cand: JSON.stringify(p.cand || []),
                             timeLabel: p.timestamp ? formatTimeLabel(p.timestamp) : ''
                         }
                     };
@@ -1157,11 +1160,23 @@
                     
                     if (features.length > 0) {
                         var props = features[0].properties;
+
+                        // Sektör konisi: Ctrl basılıysa biriktir, değilse yalnız bunu göster
+                        if (!(e.originalEvent && e.originalEvent.ctrlKey)) sectorFeatures = [];
+                        var sla = Number(props.origLat !== undefined ? props.origLat : e.lngLat.lat);
+                        var slo = Number(props.origLng !== undefined ? props.origLng : e.lngLat.lng);
+                        if (!isNaN(sla) && !isNaN(slo)) {
+                            addSectorForPoint(sla, slo, Number(props.az),
+                                props.cand, props.layerColor || '#C0463C',
+                                props.timeLabel || '');
+                            renderSectors();
+                        }
+
                         new maplibregl.Popup()
                             .setLngLat(e.lngLat)
                             .setHTML(buildPopupHTMLFromProps(props))
                             .addTo(map);
-                            
+
                         notifyCSharp('pin_click', {
                             name: props.name,
                             lat: e.lngLat.lat,
@@ -1600,6 +1615,109 @@
             logToCSharp('info', 'Rota cizildi: ' + stopFeats.length + ' durak, ' + lineFeats.length + ' bacak');
         }
 
+        // ==================== SEKTÖR KONİLERİ (AZİMUT) ====================
+        // Üç kat, üçü de görsel olarak ayırt edilir:
+        //   1) Ölçülmüş azimut  -> dolu koni, net kenar          ("bu yöne bakıyor")
+        //   2) Aday sektörler   -> soluk koniler, kesikli kenar  ("bunlardan biri")
+        //   3) Hiç bilgi yok    -> tam daire, kesikli            ("yön bilinmiyor")
+
+        var sectorFeatures = [];        // {type:'cone'|'circle', ...} biriken seçimler
+        var SECTOR_BEAM = 65;           // koni açıklığı (derece)
+        var SECTOR_RADIUS_M = 900;      // görsel menzil (metre)
+
+        function coneRing(lat, lng, bearing, beam, radiusM) {
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var ring = [[lng, lat]];
+            var steps = 26;
+            for (var i = 0; i <= steps; i++) {
+                var b = (bearing - beam / 2) + (beam * i / steps);
+                var r = b * Math.PI / 180;
+                var dLat = (radiusM * Math.cos(r)) / 111320;
+                var dLng = (radiusM * Math.sin(r)) / (111320 * latCos);
+                ring.push([lng + dLng, lat + dLat]);
+            }
+            ring.push([lng, lat]);
+            return ring;
+        }
+
+        function circleRing(lat, lng, radiusM) {
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var ring = [];
+            for (var i = 0; i <= 60; i++) {
+                var r = i / 60 * Math.PI * 2;
+                ring.push([lng + (radiusM * Math.sin(r)) / (111320 * latCos),
+                           lat + (radiusM * Math.cos(r)) / 111320]);
+            }
+            return ring;
+        }
+
+        // Bir pin için sektör(ler)i biriktir. mode: 'measured' | 'candidate' | 'unknown'
+        function addSectorForPoint(lat, lng, az, cand, color, label) {
+            if (typeof az === 'number' && az >= 0) {
+                sectorFeatures.push({ ring: coneRing(lat, lng, az, SECTOR_BEAM, SECTOR_RADIUS_M),
+                    color: color, mode: 'measured', label: label + ' · ' + az + '°' });
+                return 'measured';
+            }
+            var list = [];
+            try { list = (typeof cand === 'string') ? JSON.parse(cand) : (cand || []); } catch (e) { list = []; }
+            if (list.length > 0) {
+                for (var i = 0; i < list.length; i++) {
+                    sectorFeatures.push({ ring: coneRing(lat, lng, list[i], SECTOR_BEAM, SECTOR_RADIUS_M * 0.85),
+                        color: color, mode: 'candidate',
+                        label: (i === 0 ? label + ' · aday: ' + list.join('/') + '°' : '') });
+                }
+                return 'candidate';
+            }
+            sectorFeatures.push({ ring: circleRing(lat, lng, SECTOR_RADIUS_M * 0.7),
+                color: color, mode: 'unknown', label: label + ' · yön bilinmiyor' });
+            return 'unknown';
+        }
+
+        function clearSectors() {
+            sectorFeatures = [];
+            renderSectors();
+        }
+
+        function renderSectors() {
+            ['sector-fill', 'sector-line', 'sector-label'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+            });
+            ['sector-src', 'sector-lbl-src'].forEach(function(id) {
+                if (map.getSource(id)) map.removeSource(id);
+            });
+            if (!sectorFeatures.length) return;
+
+            var feats = [], lbls = [];
+            sectorFeatures.forEach(function(s) {
+                feats.push({ type: 'Feature',
+                    properties: { color: s.color, mode: s.mode,
+                        op: s.mode === 'measured' ? 0.30 : (s.mode === 'candidate' ? 0.13 : 0.10),
+                        w: s.mode === 'measured' ? 1.8 : 1.0 },
+                    geometry: { type: 'Polygon', coordinates: [s.ring] } });
+                if (s.label) lbls.push({ type: 'Feature', properties: { label: s.label },
+                    geometry: { type: 'Point', coordinates: s.ring[Math.floor(s.ring.length / 2)] } });
+            });
+
+            map.addSource('sector-src', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: feats } });
+            map.addLayer({ id: 'sector-fill', type: 'fill', source: 'sector-src',
+                paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'op'] } },
+                baseLabelAnchor());
+            map.addLayer({ id: 'sector-line', type: 'line', source: 'sector-src',
+                paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'],
+                    'line-opacity': 0.9,
+                    'line-dasharray': ['case', ['==', ['get', 'mode'], 'measured'],
+                        ['literal', [1, 0]], ['literal', [2, 2]]] } },
+                baseLabelAnchor());
+
+            map.addSource('sector-lbl-src', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: lbls } });
+            map.addLayer({ id: 'sector-label', type: 'symbol', source: 'sector-lbl-src',
+                layout: withFont({ 'text-field': ['get', 'label'], 'text-size': 11,
+                    'text-allow-overlap': false, 'text-optional': true }),
+                paint: { 'text-color': '#222222', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+        }
+
         // ==================== KAPSAMA (GÖRÜŞ ALANI / VIEWSHED) ANALİZİ ====================
         // Terrarium DEM karolarından yükseklik okunur; kule tepesinden 480 ışın taranır.
         // Bir noktadan önceki azami arazi açısı o noktanın açısından büyükse nokta
@@ -1903,7 +2021,9 @@
                         layerId: layer.id,
                         layerColor: layer.color || '#FF3300',
                         layerIcon: layer.icon || 'damla',
-                        layerName: layer.name || ''
+                        layerName: layer.name || '',
+                        az: (typeof p.az === 'number') ? p.az : -1,
+                        cand: p.cand || []
                     });
                 });
             });
@@ -2106,6 +2226,7 @@
             cancelDraw();
             window._lastDrawGeojson = null;
             clearViewshed();          // kapsama analizini de temizle
+            clearSectors();           // sektör konilerini temizle
             annotations = [];         // tüm şekil ek açıklamalarını sil
             ['draw-line'].forEach(function(id) {
                 if (map.getLayer(id)) map.removeLayer(id);
