@@ -44,6 +44,11 @@ namespace MapsApp
         private TrackBar exaggerationSlider;
         private Label lblExaggeration;
         private CheckBox chkSunlight;
+        private CheckBox chkAutoSectors;
+        private TrackBar sectorRadiusSlider;
+        private Label lblSectorRadius;
+        private CheckBox chkSectorTerrain;
+        private NumericUpDown numAntennaH;
         private CheckBox chkSat3D;
         private CheckBox chkSatBuildings;
         private int sat3DPrevStyleIdx = 0;      // Uydu 3D öncesi harita stili
@@ -412,6 +417,72 @@ namespace MapsApp
             chkSunlight.CheckedChanged += ChkSunlight_CheckedChanged;
             sy += 26;
 
+            // Sektör konileri: otomatik çizim + menzil (kırsalda kule menzili çok daha uzun)
+            chkAutoSectors = new CheckBox();
+            chkAutoSectors.Text = "Sektör konilerini otomatik çiz";
+            chkAutoSectors.Location = new Point(10, sy);
+            chkAutoSectors.Size = new Size(fullWidth - 25, 22);
+            chkAutoSectors.Checked = false;
+            chkAutoSectors.CheckedChanged += (s, e) => {
+                sectorRadiusSlider.Enabled = true;
+                SendJs("toggle_auto_sectors", new { enabled = chkAutoSectors.Checked });
+            };
+            sy += 24;
+
+            lblSectorRadius = new Label();
+            lblSectorRadius.Text = "Sektör menzili: 2.0 km";
+            lblSectorRadius.Location = new Point(10, sy + 4);
+            lblSectorRadius.Size = new Size(130, ctrlHeight);
+            lblSectorRadius.TextAlign = ContentAlignment.MiddleLeft;
+
+            sectorRadiusSlider = new TrackBar();
+            sectorRadiusSlider.Location = new Point(140, sy - 2);
+            sectorRadiusSlider.Size = new Size(fullWidth - 155, 40);
+            sectorRadiusSlider.Minimum = 2;    // 0.2 km
+            sectorRadiusSlider.Maximum = 200;  // 20 km
+            sectorRadiusSlider.Value = 20;     // 2.0 km
+            sectorRadiusSlider.TickFrequency = 20;
+            sectorRadiusSlider.ValueChanged += (s, e) => {
+                double km = sectorRadiusSlider.Value / 10.0;
+                lblSectorRadius.Text = string.Format("Sektör menzili: {0:0.0} km", km);
+                SendJs("set_sector_radius", new { meters = (int)(km * 1000) });
+            };
+            sy += 38;
+
+            // Koniyi araziye göre kırp: tepenin arkasında kalan kısımlar düşer
+            chkSectorTerrain = new CheckBox();
+            chkSectorTerrain.Text = "Arazi engeli uygula (görüş hattı)";
+            chkSectorTerrain.Location = new Point(10, sy);
+            chkSectorTerrain.Size = new Size(fullWidth - 25, 22);
+            chkSectorTerrain.Checked = false;
+            chkSectorTerrain.CheckedChanged += (s, e) => {
+                numAntennaH.Enabled = chkSectorTerrain.Checked;
+                SendJs("toggle_sector_terrain", new { enabled = chkSectorTerrain.Checked });
+            };
+            sy += 26;
+
+            var lblAntH = new Label();
+            lblAntH.Text = "Anten yüksekliği:";
+            lblAntH.Location = new Point(10, sy + 4);
+            lblAntH.Size = new Size(110, ctrlHeight);
+            lblAntH.TextAlign = ContentAlignment.MiddleLeft;
+
+            numAntennaH = new NumericUpDown();
+            numAntennaH.Location = new Point(125, sy);
+            numAntennaH.Size = new Size(60, ctrlHeight);
+            numAntennaH.Minimum = 2;
+            numAntennaH.Maximum = 200;
+            numAntennaH.Value = 30;
+            numAntennaH.Enabled = false;
+            numAntennaH.ValueChanged += (s, e) =>
+                SendJs("set_sector_antenna", new { meters = (int)numAntennaH.Value });
+
+            var lblAntUnit = new Label();
+            lblAntUnit.Text = "m";
+            lblAntUnit.Location = new Point(190, sy + 4);
+            lblAntUnit.Size = new Size(20, ctrlHeight);
+            sy += ctrlHeight + gap;
+
             // Tek anahtarla gerçek bina görünümü: Esri Uydu + 3D Arazi; kapatınca öncekine döner
             chkSat3D = new CheckBox();
             chkSat3D.Text = "Uydu 3D (Esri Uydu + Arazi)";
@@ -511,6 +582,13 @@ namespace MapsApp
             grpStyle.Controls.Add(lblExaggeration);
             grpStyle.Controls.Add(exaggerationSlider);
             grpStyle.Controls.Add(chkSunlight);
+            grpStyle.Controls.Add(chkAutoSectors);
+            grpStyle.Controls.Add(lblSectorRadius);
+            grpStyle.Controls.Add(sectorRadiusSlider);
+            grpStyle.Controls.Add(chkSectorTerrain);
+            grpStyle.Controls.Add(lblAntH);
+            grpStyle.Controls.Add(numAntennaH);
+            grpStyle.Controls.Add(lblAntUnit);
             grpStyle.Controls.Add(chkSat3D);
             grpStyle.Controls.Add(chkSatBuildings);
             grpStyle.Controls.Add(lblShadeTone);
@@ -1121,6 +1199,18 @@ namespace MapsApp
             try
             {
                 var msg = new { type = "set_terrain_exaggeration", data = new { exaggeration = exaggeration } };
+                webView.CoreWebView2.PostWebMessageAsJson(JsonConvert.SerializeObject(msg));
+            }
+            catch { }
+        }
+
+        /// <summary>Haritaya tipli mesaj gönderir (tek satırlık kısayol).</summary>
+        private void SendJs(string type, object data)
+        {
+            if (!isInitialized) return;
+            try
+            {
+                var msg = new { type = type, data = data };
                 webView.CoreWebView2.PostWebMessageAsJson(JsonConvert.SerializeObject(msg));
             }
             catch { }
