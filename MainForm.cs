@@ -17,6 +17,7 @@ namespace MapsApp
         private Panel controlPanel;
         private Panel layerListPanel;
         private Button btnAddLayer;
+        private Button btnAddHts;
         private Label lblFileInfo;
         
         private GroupBox grpTime;
@@ -114,11 +115,17 @@ namespace MapsApp
             grpLayers.Size = new Size(fullWidth, 190);
             
             btnAddLayer = new Button();
-            btnAddLayer.Text = "+ KML/KMZ Katmanı Ekle";
+            btnAddLayer.Text = "+ KML/KMZ";
             btnAddLayer.Location = new Point(8, 20);
-            btnAddLayer.Size = new Size(fullWidth - 22, 30);
+            btnAddLayer.Size = new Size((fullWidth - 26) / 2, 30);
             btnAddLayer.Click += BtnAddLayer_Click;
-            
+
+            btnAddHts = new Button();
+            btnAddHts.Text = "+ HTS (xlsx)";
+            btnAddHts.Location = new Point(8 + (fullWidth - 26) / 2 + 4, 20);
+            btnAddHts.Size = new Size((fullWidth - 26) / 2, 30);
+            btnAddHts.Click += BtnAddHts_Click;
+
             layerListPanel = new Panel();
             layerListPanel.Location = new Point(8, 55);
             layerListPanel.Size = new Size(fullWidth - 22, 125);
@@ -127,6 +134,7 @@ namespace MapsApp
             layerListPanel.BackColor = Color.White;
             
             grpLayers.Controls.Add(btnAddLayer);
+            grpLayers.Controls.Add(btnAddHts);
             grpLayers.Controls.Add(layerListPanel);
             yPos += grpLayers.Height + gap;
             
@@ -605,8 +613,77 @@ namespace MapsApp
             }
         }
         
+        // ==================== HTS (XLSX) İÇE AKTARMA ====================
+
+        private void BtnAddHts_Click(object sender, EventArgs e)
+        {
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Title = "HTS dosyası seç (UYAP xlsx)";
+                ofd.Filter = "HTS Excel (*.xlsx)|*.xlsx|Tüm dosyalar (*.*)|*.*";
+                ofd.Multiselect = true;
+                if (ofd.ShowDialog() != DialogResult.OK) return;
+                foreach (var f in ofd.FileNames) AddHtsLayer(f);
+            }
+        }
+
+        private void AddHtsLayer(string filePath)
+        {
+            try
+            {
+                lblStatus.Text = "HTS okunuyor: " + Path.GetFileName(filePath);
+                Cursor = Cursors.WaitCursor;
+                Application.DoEvents();
+
+                string idxDb = HtsImporter.DefaultIndexDbPath();
+                bool haveIdx = File.Exists(idxDb);
+
+                var res = HtsImporter.Import(filePath, haveIdx ? idxDb : null);
+
+                if (res.Points.Count == 0)
+                {
+                    Cursor = Cursors.Default;
+                    string extra = haveIdx ? "" :
+                        "\n\nNot: BStationIndex.db bulunamadı. Koordinatı dosyada olmayan " +
+                        "(eski tip) HTS kayıtları çözülemez.\nBeklenen konum: " + idxDb;
+                    MessageBox.Show("Konumlandırılabilir baz kaydı bulunamadı: " +
+                        Path.GetFileName(filePath) + extra, "Bilgi");
+                    return;
+                }
+
+                var layer = new KmlLayer();
+                layer.Name = (res.SubscriberNumber.Length > 0 ? res.SubscriberNumber + " · " : "") +
+                             Path.GetFileNameWithoutExtension(filePath);
+                layer.FilePath = filePath;
+                layer.Points = res.Points;
+                layer.Color = layerColors[colorIndex % layerColors.Count];
+                colorIndex++;
+
+                layers.Add(layer);
+                UpdateTimeRange();
+                RefreshLayerPanel();
+                SendAllLayersToMap();
+
+                lblStatus.Text = res.Summary();
+                Cursor = Cursors.Default;
+
+                if (res.NoLocation > 0 && !haveIdx)
+                    MessageBox.Show(res.NoLocation + " kayıt konumlandırılamadı.\n\n" +
+                        "BStationIndex.db bulunamadı; eski tip (koordinatsız) HTS için gerekli.\n" +
+                        "Üretmek için: python tools\\build_index.py", "Uyarı",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                Cursor = Cursors.Default;
+                lblStatus.Text = "HTS hatası: " + ex.Message;
+                MessageBox.Show("HTS okunamadı: " + ex.Message, "Hata",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
         // ==================== LAYER YÖNETİMİ ====================
-        
+
         private void BtnAddLayer_Click(object sender, EventArgs e)
         {
             using (var ofd = new OpenFileDialog())
@@ -1443,6 +1520,26 @@ namespace MapsApp
         public string Name { get; set; }
         public string Description { get; set; }
         public DateTime Timestamp { get; set; }
+
+        // --- HTS (xlsx) içe aktarımından gelen ek alanlar; KMZ'de boş kalır ---
+        public string CellId { get; set; }            // baz alanının lider ID'si (DB anahtarı)
+        public string CellCode { get; set; }          // opr:X(KOD) içindeki kod
+        public string Operator { get; set; }          // Vodafone / Turkcell / Avea
+        public string Address { get; set; }           // baz adresi
+        public int Azimuth { get; set; }              // -1 = bilinmiyor
+        public bool AddressAmbiguous { get; set; }    // adres yedeğinde çoklu koordinat
+        public string SubscriberNumber { get; set; }  // BAZ bu numaraya ait
+        public string OtherNumber { get; set; }       // görüşülen taraf
+        public string RecordType { get; set; }        // Aradı / Arandı / Gprs / SMS...
+        public string Imei { get; set; }
+        public string Duration { get; set; }
+
+        public GeoPoint()
+        {
+            Name = ""; Description = ""; CellId = ""; CellCode = ""; Operator = "";
+            Address = ""; SubscriberNumber = ""; OtherNumber = ""; RecordType = "";
+            Imei = ""; Duration = ""; Azimuth = -1;
+        }
     }
     
     public class KmlLayer
