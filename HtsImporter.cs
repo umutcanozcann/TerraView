@@ -68,7 +68,7 @@ namespace MapsApp
             var sheets = XlsxReader.ReadSheets(xlsxPath);
 
             SQLiteConnection con = null;
-            SQLiteCommand byId = null, byAddr = null;
+            SQLiteCommand byId = null, byAddr = null, bySector = null;
             try
             {
                 if (!string.IsNullOrEmpty(indexDbPath) && File.Exists(indexDbPath))
@@ -79,23 +79,32 @@ namespace MapsApp
                     byId.Parameters.Add("@id", System.Data.DbType.Int64);
                     byAddr = new SQLiteCommand("SELECT lat,lng,nkoord FROM adres WHERE adr=@a", con);
                     byAddr.Parameters.Add("@a", System.Data.DbType.String);
+                    bySector = new SQLiteCommand(
+                        "SELECT DISTINCT angle FROM sektor WHERE lat=@la AND lng=@lo ORDER BY angle", con);
+                    bySector.Parameters.Add("@la", System.Data.DbType.Double);
+                    bySector.Parameters.Add("@lo", System.Data.DbType.Double);
                 }
 
                 foreach (var rows in sheets)
-                    ParseSheet(rows, res, byId, byAddr);
+                    ParseSheet(rows, res, byId, byAddr, bySector);
             }
             finally
             {
                 if (byId != null) byId.Dispose();
                 if (byAddr != null) byAddr.Dispose();
+                if (bySector != null) bySector.Dispose();
                 if (con != null) con.Dispose();
             }
             return res;
         }
 
         private static void ParseSheet(List<string[]> rows, HtsImportResult res,
-                                       SQLiteCommand byId, SQLiteCommand byAddr)
+                                       SQLiteCommand byId, SQLiteCommand byAddr,
+                                       SQLiteCommand bySector)
         {
+            // Aynı kule için aday sektörleri tekrar tekrar sorgulamamak adına önbellek
+            var sectorCache = new Dictionary<string, int[]>();
+
             int cNum = -1, cTip = -1, cOther = -1, cDate = -1, cDur = -1, cImei = -1, cBaz = -1;
             bool inSection = false;
 
@@ -198,6 +207,25 @@ namespace MapsApp
                 }
 
                 if (!haveCoord) { res.NoLocation++; continue; }
+
+                // Azimut bilinmiyorsa: bu kulenin bilinen sektör yönleri = aday koniler
+                if (p.Azimuth < 0 && bySector != null)
+                {
+                    string key = lat.ToString("F6", CultureInfo.InvariantCulture) + "," +
+                                 lng.ToString("F6", CultureInfo.InvariantCulture);
+                    int[] cand;
+                    if (!sectorCache.TryGetValue(key, out cand))
+                    {
+                        var list = new List<int>();
+                        bySector.Parameters["@la"].Value = lat;
+                        bySector.Parameters["@lo"].Value = lng;
+                        using (var r = bySector.ExecuteReader())
+                            while (r.Read()) if (!r.IsDBNull(0)) list.Add(r.GetInt32(0));
+                        cand = list.ToArray();
+                        sectorCache[key] = cand;
+                    }
+                    p.CandidateAzimuths = cand;
+                }
 
                 p.Latitude = lat;
                 p.Longitude = lng;
