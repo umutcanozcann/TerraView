@@ -187,6 +187,9 @@
                                 setSectorRadius(msg.data.meters);
                             } else if (msg.type === 'toggle_sector_terrain') {
                                 toggleSectorTerrain(msg.data.enabled);
+                            } else if (msg.type === 'toggle_sectors_all') {
+                                window._autoSectorsAll = msg.data.enabled;
+                                if (window._autoSectors) autoBuildSectors(allPoints);
                             } else if (msg.type === 'set_sector_antenna') {
                                 SECTOR_ANT_H = msg.data.meters || 30;
                                 if (SECTOR_TERRAIN) applyTerrainToSectors();
@@ -1821,8 +1824,10 @@
                 }
                 renderSectors();
                 var avg = done ? Math.round(pctSum / done) : 0;
+                // Sektör bilgisini EZME, üstüne ekle (yoksa "neden çizilmedi" görünmez oluyordu)
+                var base = window._sectorInfoMsg ? window._sectorInfoMsg + ' · ' : '';
                 document.getElementById('overlay-info').textContent =
-                    'Arazi engeli: ' + done + ' sektör · ortalama görünür %' + avg +
+                    base + 'arazi: ortalama görünür %' + avg +
                     (failed ? ' · ' + failed + ' sektörde yükseklik verisi YOK' : '') +
                     (capped ? ' · ilk ' + SECTOR_TERRAIN_CAP + ' ile sınırlı' : '') +
                     ' · anten ' + SECTOR_ANT_H + ' m';
@@ -1869,13 +1874,17 @@
                 addSectorForPoint(la, lo, az, p.cand, p.layerColor || '#C0463C', '');
             }
             window._autoSectorsSkipped = skipped;
-            if (SECTOR_TERRAIN) applyTerrainToSectors(); else renderSectors();
-
-            var info = 'Sektör: ' + sectorFeatures.length + ' ölçülmüş koni';
-            if (skipped > 0) info += ' · ' + skipped + ' kayıt azimutsuz (çizilmedi)';
+            // Bilgi metnini sakla; arazi mesajı bunun ÜSTÜNE yazmak yerine EKLENİR
+            var info = 'Sektör: ' + sectorFeatures.length +
+                (window._autoSectorsAll ? ' koni (ölçülmüş + aday)' : ' ölçülmüş koni');
+            if (skipped > 0) info += ' · ' + skipped + ' kayıt azimutsuz çizilmedi' +
+                ' (göstermek için "azimutsuzları da çiz")';
             if (capped) info += ' · çok fazla pin (' + points.length + '), ilk ' +
                 SECTOR_AUTO_CAP + ' — zaman filtresini daraltın';
-            document.getElementById('overlay-info').textContent = info;
+            window._sectorInfoMsg = info;
+
+            if (SECTOR_TERRAIN) applyTerrainToSectors();
+            else { renderSectors(); document.getElementById('overlay-info').textContent = info; }
         }
 
         function setSectorRadius(m) {
