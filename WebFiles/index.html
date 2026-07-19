@@ -1724,25 +1724,40 @@
             return [pt(b1, d0), pt(b1, d1), pt(b2, d1), pt(b2, d0), pt(b1, d0)];
         }
 
-        // Koni (ya da 360° daire) içinde görülebilir parçaları döndürür
+        // Koni (ya da 360° daire) içinde görülebilir parçaları döndürür.
+        //
+        // ÖNEMLİ: Işınlar KÜRESEL bir açı ızgarasına oturtulur (0°'den itibaren
+        // RAY_STEP_DEG katları). Böylece aynı direkteki farklı sektörler, ortak
+        // yönlerde AYNI ışını kullanır ve birbiriyle çelişmez. Işınlar sektöre
+        // göreli dizilseydi, her sektör farklı açılarda örnekleyip aynı noktayı
+        // biri "görülür" biri "görülmez" gösterebilirdi.
+        var RAY_STEP_DEG = 0.5;   // açısal çözünürlük (2 km'de ~17 m yay)
+
         function coneVisibleRings(lat, lng, bearing, beam, R, z) {
             var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
             var h0 = demElev(z, lat, lng);
             if (h0 === null) return null;
             var hT = h0 + SECTOR_ANT_H, effRe = 6371000 * 4 / 3, rxH = 1.5;
-            var rays = (beam >= 359) ? 72 : 24;
-            var steps = 90, stepM = R / steps;
+
+            // Adım boyu DEM çözünürlüğüyle uyumlu (~20 m), ışın başına makul sayıda örnek
+            var stepM = Math.max(15, R / 140);
+            var steps = Math.ceil(R / stepM);
+
+            var startB = bearing - beam / 2, endB = bearing + beam / 2;
+            var i0 = Math.floor(startB / RAY_STEP_DEG);
+            var i1 = Math.ceil(endB / RAY_STEP_DEG);
             var rings = [];
 
-            for (var i = 0; i < rays; i++) {
-                var b1 = bearing - beam / 2 + beam * i / rays;
-                var b2 = bearing - beam / 2 + beam * (i + 1) / rays;
+            for (var gi = i0; gi < i1; gi++) {
+                var b1 = gi * RAY_STEP_DEG;                 // ızgaraya oturmuş kenarlar
+                var b2 = b1 + RAY_STEP_DEG;
                 var bm = (b1 + b2) / 2 * Math.PI / 180;
                 var sinA = Math.sin(bm), cosA = Math.cos(bm);
                 var maxTan = -1e9, runStart = -1;
 
                 for (var s = 1; s <= steps; s++) {
                     var d = s * stepM;
+                    if (d > R) d = R;
                     var h = demElev(z, lat + d * cosA / 111320, lng + d * sinA / (111320 * latCos));
                     var vis = false;
                     if (h !== null) {
