@@ -178,6 +178,15 @@
                                 toggleSatBuildings(msg.data.enabled);
                             } else if (msg.type === 'toggle_auto_frame') {
                                 window._autoFrame = msg.data.enabled;
+                            } else if (msg.type === 'toggle_auto_sectors') {
+                                toggleAutoSectors(msg.data.enabled);
+                            } else if (msg.type === 'set_sector_radius') {
+                                setSectorRadius(msg.data.meters);
+                            } else if (msg.type === 'toggle_sector_terrain') {
+                                toggleSectorTerrain(msg.data.enabled);
+                            } else if (msg.type === 'set_sector_antenna') {
+                                SECTOR_ANT_H = msg.data.meters || 30;
+                                if (SECTOR_TERRAIN) applyTerrainToSectors();
                             }
                         } catch(err) {
                             logToCSharp('error', 'Mesaj isleme hatasi: ' + err.message);
@@ -998,6 +1007,7 @@
             // (spiral yayma, lider çizgisi, çapa ve saat etiketi bu modlarda kullanılmaz)
             if (currentPinMode === 'balloon' || currentPinMode === 'clock') {
                 renderAggregatedPins(points);
+                if (window._autoSectors) autoBuildSectors(points);
                 logToCSharp('info', 'updatePinLayer bitti (' + currentPinMode + '): ' + points.length + ' kayit');
                 return;
             }
@@ -1169,7 +1179,7 @@
                             addSectorForPoint(sla, slo, Number(props.az),
                                 props.cand, props.layerColor || '#C0463C',
                                 props.timeLabel || '');
-                            renderSectors();
+                            if (SECTOR_TERRAIN) applyTerrainToSectors(); else renderSectors();
                         }
 
                         new maplibregl.Popup()
@@ -1274,6 +1284,8 @@
                     }
                 });
             }
+
+            if (window._autoSectors) autoBuildSectors(points);
 
             logToCSharp('info', 'updatePinLayer bitti: ' + points.length + ' nokta');
         }
@@ -1621,9 +1633,10 @@
         //   2) Aday sektörler   -> soluk koniler, kesikli kenar  ("bunlardan biri")
         //   3) Hiç bilgi yok    -> tam daire, kesikli            ("yön bilinmiyor")
 
-        var sectorFeatures = [];        // {type:'cone'|'circle', ...} biriken seçimler
+        var sectorFeatures = [];        // biriken seçimler
         var SECTOR_BEAM = 65;           // koni açıklığı (derece)
-        var SECTOR_RADIUS_M = 900;      // görsel menzil (metre)
+        var SECTOR_RADIUS_M = 2000;     // görsel menzil (metre) - arayüzden ayarlanır
+        var SECTOR_AUTO_CAP = 400;      // otomatik modda azami pin (harita boğulmasın)
 
         function coneRing(lat, lng, bearing, beam, radiusM) {
             var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
@@ -1653,9 +1666,11 @@
 
         // Bir pin için sektör(ler)i biriktir. mode: 'measured' | 'candidate' | 'unknown'
         function addSectorForPoint(lat, lng, az, cand, color, label) {
+            var src = { lat: lat, lng: lng, az: az, cand: cand, label: label };
             if (typeof az === 'number' && az >= 0) {
                 sectorFeatures.push({ ring: coneRing(lat, lng, az, SECTOR_BEAM, SECTOR_RADIUS_M),
-                    color: color, mode: 'measured', label: label + ' · ' + az + '°' });
+                    color: color, mode: 'measured', src: src,
+                    label: label ? label + ' · ' + az + '°' : '' });
                 return 'measured';
             }
             var list = [];
@@ -1663,19 +1678,180 @@
             if (list.length > 0) {
                 for (var i = 0; i < list.length; i++) {
                     sectorFeatures.push({ ring: coneRing(lat, lng, list[i], SECTOR_BEAM, SECTOR_RADIUS_M * 0.85),
-                        color: color, mode: 'candidate',
-                        label: (i === 0 ? label + ' · aday: ' + list.join('/') + '°' : '') });
+                        color: color, mode: 'candidate', src: (i === 0 ? src : null),
+                        label: (i === 0 && label) ? label + ' · aday: ' + list.join('/') + '°' : '' });
                 }
                 return 'candidate';
             }
             sectorFeatures.push({ ring: circleRing(lat, lng, SECTOR_RADIUS_M * 0.7),
-                color: color, mode: 'unknown', label: label + ' · yön bilinmiyor' });
+                color: color, mode: 'unknown', src: src,
+                label: label ? label + ' · yön bilinmiyor' : '' });
             return 'unknown';
         }
 
         function clearSectors() {
             sectorFeatures = [];
             renderSectors();
+        }
+
+        // ---- Arazi engeli: koniyi görüş hattına göre kırp ----
+        // Koni içinde ışın taraması yapılır; tepenin arkasında kalan parçalar düşer.
+        // Sonuç, koninin yerine geçen "görülebilir dilimcikler" kümesidir.
+        var SECTOR_TERRAIN = false;   // arayüzden açılır
+        var SECTOR_ANT_H = 30;        // anten yüksekliği (m)
+        var SECTOR_TERRAIN_CAP = 30;  // arazi analizi pahalı: azami koni
+
+        function conePickZoom(R) { return R <= 3000 ? 13 : (R <= 7000 ? 12 : (R <= 14000 ? 11 : 10)); }
+
+        function ensureDemFor(lat, lng, R, z) {
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var dLat = R / 111320, dLng = R / (111320 * latCos);
+            var p1 = demMercPx(z, lat + dLat, lng - dLng);
+            var p2 = demMercPx(z, lat - dLat, lng + dLng);
+            var proms = [];
+            for (var tx = Math.floor(p1[0] / 256); tx <= Math.floor(p2[0] / 256); tx++)
+                for (var ty = Math.floor(p1[1] / 256); ty <= Math.floor(p2[1] / 256); ty++)
+                    proms.push(loadDemTile(z, tx, ty));
+            return Promise.all(proms);
+        }
+
+        function wedgeRing(lat, lng, b1, b2, d0, d1, latCos) {
+            function pt(b, d) {
+                var r = b * Math.PI / 180;
+                return [lng + (d * Math.sin(r)) / (111320 * latCos),
+                        lat + (d * Math.cos(r)) / 111320];
+            }
+            return [pt(b1, d0), pt(b1, d1), pt(b2, d1), pt(b2, d0), pt(b1, d0)];
+        }
+
+        // Koni (ya da 360° daire) içinde görülebilir parçaları döndürür
+        function coneVisibleRings(lat, lng, bearing, beam, R, z) {
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var h0 = demElev(z, lat, lng);
+            if (h0 === null) return null;
+            var hT = h0 + SECTOR_ANT_H, effRe = 6371000 * 4 / 3, rxH = 1.5;
+            var rays = (beam >= 359) ? 72 : 24;
+            var steps = 90, stepM = R / steps;
+            var rings = [];
+
+            for (var i = 0; i < rays; i++) {
+                var b1 = bearing - beam / 2 + beam * i / rays;
+                var b2 = bearing - beam / 2 + beam * (i + 1) / rays;
+                var bm = (b1 + b2) / 2 * Math.PI / 180;
+                var sinA = Math.sin(bm), cosA = Math.cos(bm);
+                var maxTan = -1e9, runStart = -1;
+
+                for (var s = 1; s <= steps; s++) {
+                    var d = s * stepM;
+                    var h = demElev(z, lat + d * cosA / 111320, lng + d * sinA / (111320 * latCos));
+                    var vis = false;
+                    if (h !== null) {
+                        var drop = d * d / (2 * effRe);
+                        vis = ((h + rxH - drop - hT) / d) >= maxTan;
+                        var tt = (h - drop - hT) / d;
+                        if (tt > maxTan) maxTan = tt;
+                    }
+                    if (vis && runStart < 0) runStart = Math.max(1, d - stepM);
+                    if ((!vis || s === steps) && runStart >= 0) {
+                        rings.push(wedgeRing(lat, lng, b1, b2, runStart, vis ? d : d - stepM, latCos));
+                        runStart = -1;
+                    }
+                }
+            }
+            return rings;
+        }
+
+        function applyTerrainToSectors() {
+            if (!SECTOR_TERRAIN || sectorFeatures.length === 0) { renderSectors(); return; }
+
+            var targets = [];
+            for (var i = 0; i < sectorFeatures.length; i++)
+                if (sectorFeatures[i].src) targets.push(sectorFeatures[i]);
+            var capped = false;
+            if (targets.length > SECTOR_TERRAIN_CAP) { targets = targets.slice(0, SECTOR_TERRAIN_CAP); capped = true; }
+
+            document.getElementById('overlay-info').textContent =
+                'Arazi engeli hesaplanıyor (' + targets.length + ' sektör)...';
+
+            var R = SECTOR_RADIUS_M, z = conePickZoom(R);
+            var loads = targets.map(function(f) { return ensureDemFor(f.src.lat, f.src.lng, R, z); });
+
+            Promise.all(loads).then(function() {
+                var done = 0;
+                for (var i = 0; i < targets.length; i++) {
+                    var f = targets[i], s = f.src;
+                    var beam = (f.mode === 'unknown') ? 360 : SECTOR_BEAM;
+                    var bearing = (f.mode === 'unknown') ? 0 : (typeof s.az === 'number' && s.az >= 0 ? s.az : 0);
+                    var rings = coneVisibleRings(s.lat, s.lng, bearing, beam,
+                        f.mode === 'candidate' ? R * 0.85 : (f.mode === 'unknown' ? R * 0.7 : R), z);
+                    if (rings && rings.length) { f.rings = rings; done++; }
+                }
+                renderSectors();
+                document.getElementById('overlay-info').textContent =
+                    'Arazi engeli uygulandı: ' + done + ' sektör' +
+                    (capped ? ' (ilk ' + SECTOR_TERRAIN_CAP + ' ile sınırlandı)' : '') +
+                    ' · anten ' + SECTOR_ANT_H + ' m';
+            });
+        }
+
+        function toggleSectorTerrain(on) {
+            SECTOR_TERRAIN = on;
+            if (!on) {
+                for (var i = 0; i < sectorFeatures.length; i++) sectorFeatures[i].rings = null;
+                renderSectors();
+            } else {
+                applyTerrainToSectors();
+            }
+        }
+
+        // Otomatik mod: o an çizili TÜM pinler için sektörleri kur.
+        // Zaman filtresini daralttıkça anlamlı sayıda pin kalır; çok fazlaysa sınırlanır.
+        function autoBuildSectors(points) {
+            sectorFeatures = [];
+            if (!window._autoSectors || !points || points.length === 0) { renderSectors(); return; }
+
+            var list = points, capped = false;
+            if (list.length > SECTOR_AUTO_CAP) { list = list.slice(0, SECTOR_AUTO_CAP); capped = true; }
+
+            var seen = {};   // aynı kule+azimut bir kez çizilsin
+            for (var i = 0; i < list.length; i++) {
+                var p = list[i];
+                var la = (p.origLat !== undefined) ? p.origLat : p.lat;
+                var lo = (p.origLng !== undefined) ? p.origLng : p.lng;
+                if (typeof la !== 'number' || typeof lo !== 'number') continue;
+                var key = la.toFixed(5) + ',' + lo.toFixed(5) + '|' + p.az;
+                if (seen[key]) continue;
+                seen[key] = 1;
+                addSectorForPoint(la, lo, (typeof p.az === 'number') ? p.az : -1,
+                    p.cand, p.layerColor || '#C0463C', '');
+            }
+            if (SECTOR_TERRAIN) applyTerrainToSectors(); else renderSectors();
+            if (capped) {
+                document.getElementById('overlay-info').textContent =
+                    'Sektör: çok fazla pin (' + points.length + ') — ilk ' + SECTOR_AUTO_CAP +
+                    ' gösteriliyor. Zaman filtresini daraltın.';
+            }
+        }
+
+        function setSectorRadius(m) {
+            SECTOR_RADIUS_M = Math.max(100, Math.min(30000, m || 2000));
+            if (window._autoSectors) autoBuildSectors(allPoints);
+            else if (sectorFeatures.length) {
+                // seçili sektörleri yeni menzille yeniden kur
+                var old = sectorFeatures.slice();
+                sectorFeatures = [];
+                for (var i = 0; i < old.length; i++) {
+                    var o = old[i];
+                    if (o.src) addSectorForPoint(o.src.lat, o.src.lng, o.src.az, o.src.cand, o.color, o.src.label);
+                }
+                renderSectors();
+            }
+        }
+
+        function toggleAutoSectors(on) {
+            window._autoSectors = on;
+            if (on) autoBuildSectors(allPoints);
+            else clearSectors();
         }
 
         function renderSectors() {
@@ -1689,13 +1865,21 @@
 
             var feats = [], lbls = [];
             sectorFeatures.forEach(function(s) {
-                feats.push({ type: 'Feature',
-                    properties: { color: s.color, mode: s.mode,
-                        op: s.mode === 'measured' ? 0.30 : (s.mode === 'candidate' ? 0.13 : 0.10),
-                        w: s.mode === 'measured' ? 1.8 : 1.0 },
-                    geometry: { type: 'Polygon', coordinates: [s.ring] } });
-                if (s.label) lbls.push({ type: 'Feature', properties: { label: s.label },
-                    geometry: { type: 'Point', coordinates: s.ring[Math.floor(s.ring.length / 2)] } });
+                // Arazi kırpması varsa çok parçalı (görülebilir dilimcikler), yoksa tek koni
+                var polys = (s.rings && s.rings.length) ? s.rings : [s.ring];
+                var props = { color: s.color, mode: s.mode,
+                    op: s.mode === 'measured' ? 0.30 : (s.mode === 'candidate' ? 0.13 : 0.10),
+                    // kırpılmış parçalarda kenar çizgisi gürültü yapmasın
+                    w: (s.rings && s.rings.length) ? 0 : (s.mode === 'measured' ? 1.8 : 1.0) };
+                for (var i = 0; i < polys.length; i++)
+                    feats.push({ type: 'Feature', properties: props,
+                        geometry: { type: 'Polygon', coordinates: [polys[i]] } });
+
+                if (s.label) {
+                    var ref = s.ring || polys[0];
+                    lbls.push({ type: 'Feature', properties: { label: s.label },
+                        geometry: { type: 'Point', coordinates: ref[Math.floor(ref.length / 2)] } });
+                }
             });
 
             map.addSource('sector-src', { type: 'geojson',
