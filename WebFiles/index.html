@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MapsApp - Harita</title>
+    
+    <!-- Maplibre GL JS -->
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+    
+    <!-- deck.gl standalone (deneysel) -->
+    <script src="https://unpkg.com/deck.gl@9.1.21/dist.min.js"></script>
+    <script src="https://unpkg.com/@deck.gl/layers@9.1.21/dist.min.js"></script>
+    <script src="https://unpkg.com/@deck.gl/mapbox@9.1.21/dist.min.js"></script>
+    
+    <!-- Turf.js (harita hesaplamaları için) -->
+    <script src="https://unpkg.com/@turf/turf@7/turf.min.js"></script>
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        html, body, #map-container {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: 'Segoe UI', sans-serif;
+        }
+        
+        #map { width: 100%; height: 100%; }
+        
+        #overlay-info {
+            position: absolute; bottom: 30px; left: 12px;
+            background: rgba(0, 0, 0, 0.75); color: white;
+            padding: 6px 12px; border-radius: 4px;
+            font-size: 12px; pointer-events: none; z-index: 10;
+        }
+        
+        #draw-toolbar {
+            position: absolute; top: 12px; left: 12px; z-index: 10;
+            display: flex; flex-direction: column; gap: 4px;
+        }
+        
+        .tool-btn {
+            width: 36px; height: 36px;
+            border: 2px solid rgba(0,0,0,0.2); border-radius: 4px;
+            background: white; cursor: pointer; font-size: 18px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+        }
+        .tool-btn:hover { background: #f0f0f0; }
+        .tool-btn.active { background: #0066ff; color: white; border-color: #0044cc; }
+        
+        .measure-popup {
+            position: absolute; background: rgba(0,0,0,0.85); color: #fff;
+            padding: 4px 10px; border-radius: 12px; font-size: 13px;
+            font-weight: bold; pointer-events: none; white-space: nowrap;
+            transform: translate(-50%, -120%);
+        }
+        
+        .maplibregl-popup-content {
+            padding: 10px 14px; border-radius: 8px;
+            box-shadow: 0 3px 14px rgba(0,0,0,0.2);
+            font-size: 13px; max-width: 280px;
+        }
+        
+        #loading {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.7); color: white;
+            padding: 10px 20px; border-radius: 8px;
+            font-size: 14px; z-index: 100; display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="map-container">
+        <div id="map"></div>
+        <div id="overlay-info">Harita yükleniyor...</div>
+        <div id="loading">Yükleniyor...</div>
+        
+        <div id="draw-toolbar">
+            <button class="tool-btn" id="btn-draw-line" title="Çizgi / Rota çiz">
+                <span class="icon">&#9998;</span>
+            </button>
+            <button class="tool-btn" id="btn-measure" title="Cetvel (mesafe ölç)">
+                <span class="icon">&#128207;</span>
+            </button>
+            <button class="tool-btn" id="btn-anno-arrow" title="Ok (kuyruktan uca tıkla)">
+                <span class="icon">&#8599;</span>
+            </button>
+            <button class="tool-btn" id="btn-anno-triangle" title="Üçgen (iki köşe tıkla)">
+                <span class="icon">&#9651;</span>
+            </button>
+            <button class="tool-btn" id="btn-anno-rect" title="Dikdörtgen (iki köşe tıkla)">
+                <span class="icon">&#9645;</span>
+            </button>
+            <button class="tool-btn" id="btn-anno-ellipse" title="Elips / daire (iki köşe tıkla)">
+                <span class="icon">&#9711;</span>
+            </button>
+            <button class="tool-btn" id="btn-anno-bubble" title="Konuşma balonu (iki köşe tıkla, metin sorulur)">
+                <span class="icon">&#128172;</span>
+            </button>
+            <button class="tool-btn" id="btn-clear-draw" title="Çizimleri temizle">
+                <span class="icon">&#10005;</span>
+            </button>
+            <button class="tool-btn" id="btn-fit-all" title="Tüm pinleri gör">
+                <span class="icon">&#9978;</span>
+            </button>
+        </div>
+    </div>
+    
+    <script>
+        // ==================== GLOBAL DEĞİŞKENLER ====================
+        var map = null;
+        var deckOverlay = null;
+        var deckAvailable = false;
+        var layers = [];         // [{id, name, color, visible, points}]
+        var allPoints = [];      // Tüm görünür layer'lardan düzleştirilmiş
+        var clusterAnchors = []; // Aynı koordinatta >1 pin olan noktaların gerçek konumu {lng,lat,count}
+        
+        // Draw
+        var drawMode = null;
+        var drawPoints = [];
+        var measureMarkers = [];
+        var annotations = [];   // kalıcı şekil ek açıklamaları (ok/üçgen/dikdörtgen/elips/balon)
+        var annoDraft = null;   // çizilmekte olan şekil (iki-tıklı: ilk tıklamadan sonra)
+        
+        // Style
+        var currentStyle = {
+            color: '#FF3300',
+            weight: 4,
+            opacity: 0.8,
+            dashArray: 'none',
+            arrowhead: true
+        };
+        var currentPinMode = 'circle'; // 'circle' veya 'symbol'
+        var currentPinColor = '#FF3300';
+        var currentPinOpacity = 0.8;
+        var viewportFilterEnabled = false;
+        
+        // ==================== C# -> JS MESAJ DİNLEYİCİ ====================
+        
+        function setupMessageListener() {
+            try {
+                if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.addEventListener('message', function(e) {
+                        try {
+                            // WebView2 e.data'yı zaten parse edilmiş obje olarak verir
+                            var msg = (typeof e.data === 'string') ? JSON.parse(e.data) : e.data;
+                            logToCSharp('info', 'Mesaj alindi: ' + msg.type);
+                            
+                            if (msg.type === 'load_layers' || msg.type === 'load_points') {
+                                loadLayers(msg.data);
+                            } else if (msg.type === 'update_style') {
+                                updateLineStyle(msg.data);
+                            } else if (msg.type === 'update_pin_style') {
+                                updatePinStyle(msg.data);
+                            } else if (msg.type === 'toggle_terrain') {
+                                toggleTerrain(msg.data.enabled, msg.data.exaggeration);
+                            } else if (msg.type === 'set_terrain_exaggeration') {
+                                setTerrainExaggeration(msg.data.exaggeration);
+                            } else if (msg.type === 'change_map_style') {
+                                changeMapStyle(msg.data.index);
+                            } else if (msg.type === 'toggle_viewport_filter') {
+                                toggleViewportFilter(msg.data.enabled);
+                            } else if (msg.type === 'draw_route') {
+                                drawRoute(msg.data);
+                            } else if (msg.type === 'clear_route') {
+                                clearRoute();
+                            } else if (msg.type === 'toggle_sunlight') {
+                                toggleSunlight(msg.data.enabled);
+                            } else if (msg.type === 'set_light_time') {
+                                setLightTime(msg.data.time);
+                            } else if (msg.type === 'set_hillshade_style') {
+                                window._manualShade = { tone: msg.data.tone,
+                                    dir: msg.data.direction, exag: msg.data.intensity };
+                                applyManualShade();
+                            } else if (msg.type === 'toggle_sat_buildings') {
+                                toggleSatBuildings(msg.data.enabled);
+                            } else if (msg.type === 'toggle_auto_frame') {
+                                window._autoFrame = msg.data.enabled;
+                            }
+                        } catch(err) {
+                            logToCSharp('error', 'Mesaj isleme hatasi: ' + err.message);
+                        }
+                    });
+                    logToCSharp('info', 'C# mesaj dinleyici hazir');
+                }
+            } catch(e) {
+                // WebView2 yok (tarayıcıda test ediliyor olabilir)
+            }
+        }
+        
+        function logToCSharp(level, message) {
+            try {
+                if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage(JSON.stringify({
+                        type: 'log',
+                        level: level,
+                        message: message
+                    }));
+                }
+            } catch(e) {}
+        }
+        
+        // ==================== HARİTA BAŞLATMA ====================
+        
+        function initMap() {
+            // Yüksek-DPI'da raster karoları keskin tutmak için tileSize'ı küçültüp daha DERİN karo yüklet.
+            // MapLibre kaynak zoom'u = floor(zoom + log2(512/tileSize)):
+            //   tileSize 256 -> z+1 (DPI=1 için iyi), 128 -> z+2, 64 -> z+3.
+            // Karo daha derin zoom'dan gelip ekrana küçültülünce 1:1 piksel olur, bulanıklık gider
+            // (daha çok karo isteği pahasına).
+            var dpr = window.devicePixelRatio || 1;
+            var rasterTileSize = 256;
+            if (dpr > 1.0) rasterTileSize = 128;
+            if (dpr > 2.0) rasterTileSize = 64;
+            window._rasterTileSize = rasterTileSize; // vektörden raster'a dönüşte de kullanılır
+            logToCSharp('info', 'DPR=' + dpr.toFixed(2) + ' tileSize=' + rasterTileSize);
+
+            map = new maplibregl.Map({
+                container: 'map',
+                pixelRatio: dpr,
+                style: {
+                    version: 8,
+                    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+                    sources: {
+                        'osm-tiles': {
+                            type: 'raster',
+                            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                            tileSize: rasterTileSize,
+                            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                        }
+                    },
+                    layers: [{
+                        id: 'osm-tiles-layer',
+                        type: 'raster',
+                        source: 'osm-tiles',
+                        minzoom: 0,
+                        maxzoom: 19
+                    }]
+                },
+                center: [32.8597, 39.9334],
+                zoom: 6,
+                maxZoom: 20,
+                minZoom: 2,
+                maxPitch: 85,
+                pitch: 0
+            });
+            
+            map.addControl(new maplibregl.NavigationControl(), 'top-right');
+            map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+            
+            map.on('load', function() {
+                logToCSharp('info', 'Harita yuklendi');
+                
+                // Deck.gl kontrol et
+                try {
+                    if (typeof deck !== 'undefined' && deck.MapboxOverlay) {
+                        deckOverlay = new deck.MapboxOverlay({ interleaved: false });
+                        map.addControl(deckOverlay);
+                        deckAvailable = true;
+                        logToCSharp('info', 'Deck.gl overlay hazir');
+                    } else {
+                        logToCSharp('warn', 'Deck.gl bulunamadi, Maplibre circle kullanilacak');
+                    }
+                } catch(e) {
+                    logToCSharp('warn', 'Deck.gl baslatma hatasi: ' + e.message);
+                }
+                
+                // Olay dinleyiciler
+                map.on('click', function(e) {
+                    if (isShapeMode(drawMode)) {
+                        handleShapeClick(e.lngLat);
+                    } else if (drawMode && drawMode !== 'idle') {
+                        addDrawPoint(e.lngLat);
+                    } else {
+                        notifyCSharp('click', {
+                            lat: e.lngLat.lat,
+                            lng: e.lngLat.lng
+                        });
+                    }
+                });
+
+                map.on('mousemove', function(e) {
+                    if (annoDraft && annoDraft.a) {
+                        annoDraft.b = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+                        annoDraft._geo = annoBuildGeometry(annoDraft.type, annoDraft.a, annoDraft.b, annoDraft.text);
+                        renderAnnotations();
+                    }
+                });
+
+                // Piksel-bazlı yayılma zoom'a bağlıdır: zoom bitince yeniden hesapla
+                map.on('zoomend', function() {
+                    if (!allPoints.length) return;
+                    if (currentPinMode !== 'circle' && currentPinMode !== 'symbol') return;
+                    if (!window._spreadGroups || !window._spreadGroups.length) return;
+                    applySpreadForZoom();
+                    if (viewportFilterEnabled) { filterByViewport(); }
+                    else { updatePinLayer(allPoints); }
+                });
+
+                setupMessageListener();
+                document.getElementById('overlay-info').textContent = 'Harita hazır. Dosya yükleyerek başlayın.';
+            });
+            
+            // Escape = iptal
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') { cancelDraw(); }
+                else if (e.key === 'Enter' && drawPoints.length >= 2) { finishDraw(); }
+            });
+        }
+        
+        // ==================== PİN RENDER ====================
+        
+        function makeSymbolLayer(id, iconImage, sourceId) {
+            return {
+                id: id,
+                type: 'symbol',
+                source: sourceId || 'pins',
+                layout: {
+                    'icon-image': iconImage,
+                    'icon-size': [
+                        'interpolate', ['linear'], ['zoom'],
+                        4, 0.35,
+                        8, 0.6,
+                        12, 1.0,
+                        16, 1.6
+                    ],
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true,
+                    'icon-anchor': 'bottom'
+                },
+                paint: {
+                    'icon-opacity': currentPinOpacity || 0.85
+                }
+            };
+        }
+        
+        function darkenHex(hex, f) {
+            var h = (hex || '#C0463C').replace('#', '');
+            var r = Math.round(parseInt(h.substring(0, 2), 16) * f);
+            var g = Math.round(parseInt(h.substring(2, 4), 16) * f);
+            var b = Math.round(parseInt(h.substring(4, 6), 16) * f);
+            return 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+
+        // İnce, düz renkli profesyonel damla: parlaklık/gölge yok, aynı tondan koyu kenar,
+        // merkezde beyaz nokta. 4x çözünürlükte çizilir ve pixelRatio ile eklenir -> keskin.
+        function createPinIcon(color, size) {
+            var scale = 4;
+            var w = size || 22;
+            var h = Math.round(w * 1.36);
+            var canvas = document.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = h * scale;
+            var ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+
+            var cx = w / 2;
+            var r = w * 0.32;      // üst daire yarıçapı (ince silüet)
+            var cy = r + 1.5;
+            var ty = h - 1.5;      // uç (gerçek koordinat buraya oturur)
+
+            ctx.beginPath();
+            ctx.moveTo(cx, ty);
+            ctx.bezierCurveTo(cx - r * 0.55, ty - (ty - cy) * 0.45, cx - r, cy + r * 1.1, cx - r, cy);
+            ctx.arc(cx, cy, r, Math.PI, 0, false);
+            ctx.bezierCurveTo(cx + r, cy + r * 1.1, cx + r * 0.55, ty - (ty - cy) * 0.45, cx, ty);
+            ctx.closePath();
+
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = darkenHex(color, 0.62);
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+
+            return { data: ctx.getImageData(0, 0, w * scale, h * scale), pixelRatio: scale };
+        }
+
+        function traceRoundRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        // Rozetli işaretçi: büyük kafalı damla gövdesi + içinde beyaz glif (telefon / baz direği)
+        function createBadgeIcon(color, glyph) {
+            var scale = 4;
+            var w = 26, h = 34;
+            var canvas = document.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = h * scale;
+            var ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+
+            var cx = w / 2;
+            var r = w * 0.40;
+            var cy = r + 1.5;
+            var ty = h - 1.5;
+
+            ctx.beginPath();
+            ctx.moveTo(cx, ty);
+            ctx.bezierCurveTo(cx - r * 0.55, ty - (ty - cy) * 0.45, cx - r, cy + r * 1.1, cx - r, cy);
+            ctx.arc(cx, cy, r, Math.PI, 0, false);
+            ctx.bezierCurveTo(cx + r, cy + r * 1.1, cx + r * 0.55, ty - (ty - cy) * 0.45, cx, ty);
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = darkenHex(color, 0.62);
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.fillStyle = '#ffffff';
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            if (glyph === 'phone') {
+                // akıllı telefon: yuvarlak köşeli çerçeve + hoparlör + ana tuş
+                ctx.lineWidth = 1.3;
+                traceRoundRect(ctx, cx - 3.4, cy - 5.4, 6.8, 10.8, 1.6);
+                ctx.stroke();
+                ctx.lineWidth = 1.0;
+                ctx.beginPath(); ctx.moveTo(cx - 1.4, cy - 3.4); ctx.lineTo(cx + 1.4, cy - 3.4); ctx.stroke();
+                ctx.beginPath(); ctx.arc(cx, cy + 3.4, 0.8, 0, Math.PI * 2); ctx.fill();
+            } else {
+                // baz direği: A-kafes mast + travers + tepeden yayılan sinyal yayları
+                ctx.lineWidth = 1.2;
+                ctx.beginPath(); ctx.moveTo(cx, cy - 5.5); ctx.lineTo(cx - 3.6, cy + 5.5); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(cx, cy - 5.5); ctx.lineTo(cx + 3.6, cy + 5.5); ctx.stroke();
+                ctx.lineWidth = 1.0;
+                ctx.beginPath(); ctx.moveTo(cx - 1.7, cy + 0.6); ctx.lineTo(cx + 1.7, cy + 0.6); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(cx - 2.7, cy + 3.6); ctx.lineTo(cx + 2.7, cy + 3.6); ctx.stroke();
+                ctx.lineWidth = 1.0;
+                ctx.beginPath(); ctx.arc(cx, cy - 5.8, 2.4, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
+                ctx.beginPath(); ctx.arc(cx, cy - 5.8, 4.2, Math.PI * 1.25, Math.PI * 1.75); ctx.stroke();
+            }
+
+            return { data: ctx.getImageData(0, 0, w * scale, h * scale), pixelRatio: scale };
+        }
+
+        function createPinIconTyped(iconType, color) {
+            if (iconType === 'telefon') return createBadgeIcon(color, 'phone');
+            if (iconType === 'baz') return createBadgeIcon(color, 'tower');
+            return createPinIcon(color, 22);
+        }
+        
+        function updatePinStyle(style) {
+            if (!style) return;
+            currentPinMode = style.mode || 'circle';
+            currentPinColor = style.color || '#FF3300';
+            currentPinOpacity = style.opacity || 0.8;
+            
+            if (allPoints.length > 0) {
+                updatePinLayer(allPoints);
+            }
+        }
+        
+        var currentExaggeration = 1.0;
+
+        function setTerrainExaggeration(exaggeration) {
+            if (typeof exaggeration === 'number') currentExaggeration = exaggeration;
+            // Yalnızca arazi aktifse canlı güncelle
+            if (map && map.getTerrain && map.getTerrain()) {
+                map.setTerrain({ source: 'terrain-dem', exaggeration: currentExaggeration });
+            }
+        }
+
+        // Yamaç gölgeleme: yükseklik verisinden istemcide gölge çizer; düz (vektör)
+        // stillerde 3D derinlik hissini sağlar. Etiketlerin ALTINA yerleştirilir.
+        function addHillshade() {
+            if (!map.getSource('hillshade-dem')) {
+                map.addSource('hillshade-dem', {
+                    type: 'raster-dem',
+                    tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                    tileSize: 256, encoding: 'terrarium', maxzoom: 15
+                });
+            }
+            if (!map.getLayer('terrain-hillshade')) {
+                var beforeId;
+                var lys = map.getStyle().layers;
+                for (var i = 0; i < lys.length; i++) {
+                    if (lys[i].type === 'symbol') { beforeId = lys[i].id; break; }
+                }
+                var ms = window._manualShade || { tone: 'kahve', dir: 335, exag: 0.5 };
+                var tc = shadeToneColors(ms.tone);
+                map.addLayer({
+                    id: 'terrain-hillshade', type: 'hillshade', source: 'hillshade-dem',
+                    paint: {
+                        'hillshade-illumination-anchor': 'map',
+                        'hillshade-illumination-direction': ms.dir,
+                        'hillshade-exaggeration': ms.exag,
+                        'hillshade-shadow-color': tc.shadow,
+                        'hillshade-highlight-color': tc.highlight,
+                        'hillshade-accent-color': tc.accent
+                    }
+                }, beforeId);
+            }
+        }
+
+        // Manuel gölgeleme tonları (Güneş/Ay ışığı KAPALIYKEN geçerli)
+        function shadeToneColors(tone) {
+            if (tone === 'gri')  return { shadow: '#525252', highlight: '#ffffff', accent: '#7d7d7d' };
+            if (tone === 'mavi') return { shadow: '#2e3950', highlight: '#dbe5f3', accent: '#5d6d89' };
+            return { shadow: '#4a3826', highlight: '#ffe9c9', accent: '#7a6248' }; // kahve
+        }
+
+        function applyManualShade() {
+            if (!map || !map.getLayer('terrain-hillshade') || window._sunlightOn) return;
+            var ms = window._manualShade || { tone: 'kahve', dir: 335, exag: 0.5 };
+            var tc = shadeToneColors(ms.tone);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-illumination-anchor', 'map');
+            map.setPaintProperty('terrain-hillshade', 'hillshade-illumination-direction', ms.dir);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', ms.exag);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-shadow-color', tc.shadow);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-highlight-color', tc.highlight);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-accent-color', tc.accent);
+        }
+
+        function removeHillshade() {
+            if (map.getLayer('terrain-hillshade')) map.removeLayer('terrain-hillshade');
+            if (map.getSource('hillshade-dem')) map.removeSource('hillshade-dem');
+        }
+
+        // ==================== 3D BİNALAR (uydu/raster üstüne OSM extrusion) ====================
+
+        // Bizim ilk katmanımız (pin/rota/şekil) — binalar bunun altına girer ki
+        // analiz katmanları binaların üzerinde çizilsin
+        function firstOwnLayerId() {
+            var lys = (map.getStyle() && map.getStyle().layers) || [];
+            for (var i = 0; i < lys.length; i++) {
+                var id = lys[i].id;
+                if (id.indexOf('pins-') === 0 || id.indexOf('route-') === 0 ||
+                    id.indexOf('anno-') === 0 || id === 'draw-line') return id;
+            }
+            return undefined;
+        }
+
+        function addSatBuildings() {
+            if (!map.getSource('ofm-vector')) {
+                map.addSource('ofm-vector', { type: 'vector', url: 'https://tiles.openfreemap.org/planet' });
+            }
+            if (!map.getLayer('sat-buildings-3d')) {
+                map.addLayer({
+                    id: 'sat-buildings-3d', type: 'fill-extrusion',
+                    source: 'ofm-vector', 'source-layer': 'building', minzoom: 13,
+                    paint: {
+                        'fill-extrusion-color': '#d8d3c8',
+                        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+                        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+                        'fill-extrusion-opacity': 0.8
+                    }
+                }, firstOwnLayerId());
+            }
+        }
+
+        function toggleSatBuildings(enabled) {
+            window._satBuildingsOn = enabled;
+            if (!map) return;
+            if (enabled) {
+                addSatBuildings();
+                document.getElementById('overlay-info').textContent =
+                    '3D binalar açık (OSM kapsamı ölçüsünde; ~z13+ görünür)';
+                logToCSharp('info', '3D binalar acik');
+            } else {
+                if (map.getLayer('sat-buildings-3d')) map.removeLayer('sat-buildings-3d');
+                if (map.getSource('ofm-vector')) { try { map.removeSource('ofm-vector'); } catch (e) {} }
+                logToCSharp('info', '3D binalar kapali');
+            }
+        }
+
+        // ==================== GÜNEŞ / AY IŞIĞI (astronomik) ====================
+        // SunCalc algoritması (Meeus tabanlı yaklaşım): Güneş ~0.01°, Ay ~1° doğruluk.
+        var AST_RAD = Math.PI / 180;
+        function astDays(date) { return date.valueOf() / 86400000 - 0.5 + 2440588 - 2451545; }
+        function astRA(l, b) { var e = AST_RAD * 23.4397; return Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l)); }
+        function astDec(l, b) { var e = AST_RAD * 23.4397; return Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l)); }
+        function astAzimuth(H, phi, dec) { return Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)); }
+        function astAltitude(H, phi, dec) { return Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)); }
+        function astSidereal(d, lw) { return AST_RAD * (280.16 + 360.9856235 * d) - lw; }
+        function astSunCoords(d) {
+            var M = AST_RAD * (357.5291 + 0.98560028 * d);
+            var C = AST_RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+            var L = M + C + AST_RAD * 102.9372 + Math.PI;
+            return { dec: astDec(L, 0), ra: astRA(L, 0) };
+        }
+        function astMoonCoords(d) {
+            var L = AST_RAD * (218.316 + 13.176396 * d),
+                M = AST_RAD * (134.963 + 13.064993 * d),
+                F = AST_RAD * (93.272 + 13.229350 * d),
+                l = L + AST_RAD * 6.289 * Math.sin(M),
+                b = AST_RAD * 5.128 * Math.sin(F),
+                dt = 385001 - 20905 * Math.cos(M);
+            return { ra: astRA(l, b), dec: astDec(l, b), dist: dt };
+        }
+        function getSunPosition(date, lat, lng) {
+            var lw = AST_RAD * -lng, phi = AST_RAD * lat, d = astDays(date),
+                c = astSunCoords(d), H = astSidereal(d, lw) - c.ra;
+            return { azimuth: astAzimuth(H, phi, c.dec), altitude: astAltitude(H, phi, c.dec) };
+        }
+        function getMoonPosition(date, lat, lng) {
+            var lw = AST_RAD * -lng, phi = AST_RAD * lat, d = astDays(date),
+                c = astMoonCoords(d), H = astSidereal(d, lw) - c.ra;
+            return { azimuth: astAzimuth(H, phi, c.dec), altitude: astAltitude(H, phi, c.dec) };
+        }
+        function getMoonFraction(date) { // aydınlanma orani 0..1 (yeniay=0, dolunay=1)
+            var d = astDays(date), s = astSunCoords(d), m = astMoonCoords(d), sdist = 149598000;
+            var phi = Math.acos(Math.sin(s.dec) * Math.sin(m.dec) + Math.cos(s.dec) * Math.cos(m.dec) * Math.cos(s.ra - m.ra));
+            var inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
+            return (1 + Math.cos(inc)) / 2;
+        }
+
+        // Işık zamanı: null = sistem saati (canlı), Date = sabitlenmiş olay anı
+        function setLightTime(iso) {
+            window._lightTime = iso ? new Date(iso) : null;
+            if (window._sunlightOn) updateSunlight();
+        }
+
+        function updateSunlight() {
+            if (!window._sunlightOn || !map || !map.getLayer('terrain-hillshade')) return;
+            var c = map.getCenter();
+            var now = window._lightTime || new Date();
+            var sp = getSunPosition(now, c.lat, c.lng);
+            var sunAlt = sp.altitude / AST_RAD;
+            var dir, exag, shadow, highlight, srcTxt, altShown;
+
+            if (sunAlt > 0) {
+                // GÜNDÜZ: gölge yönü güneşin azimutu; alçak güneş = uzun/koyu gölge
+                dir = (sp.azimuth / AST_RAD + 180) % 360;
+                var t = Math.min(1, sunAlt / 60);
+                exag = 0.75 - 0.45 * t;
+                shadow = sunAlt < 12 ? '#5f3d2e' : '#4f4a40';       // doğum/batımda sıcak ton
+                highlight = sunAlt < 12 ? '#ffe8cf' : '#ffffff';
+                srcTxt = 'Güneş'; altShown = sunAlt;
+            } else {
+                var mp = getMoonPosition(now, c.lat, c.lng);
+                var moonAlt = mp.altitude / AST_RAD;
+                if (moonAlt > 0) {
+                    // GECE + Ay ufkun üstünde: soğuk mavi ışık, şiddet ay evresine bağlı
+                    dir = (mp.azimuth / AST_RAD + 180) % 360;
+                    var fr = getMoonFraction(now);
+                    exag = 0.12 + 0.25 * fr;
+                    shadow = '#232c40';
+                    highlight = '#b9c6de';
+                    srcTxt = 'Ay (%' + Math.round(fr * 100) + ' aydınlık)';
+                    altShown = moonAlt;
+                } else {
+                    // Astronomik gece: loş, yönsüz-gibi zayıf gölge
+                    dir = 335; exag = 0.1; shadow = '#1c2333'; highlight = '#8791a8';
+                    srcTxt = 'Gece (Ay ufkun altında)'; altShown = 0;
+                }
+            }
+            map.setPaintProperty('terrain-hillshade', 'hillshade-illumination-direction', dir);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-exaggeration', exag);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-shadow-color', shadow);
+            map.setPaintProperty('terrain-hillshade', 'hillshade-highlight-color', highlight);
+            var tsTxt = '';
+            if (window._lightTime) {
+                tsTxt = ' @ ' + ('0' + now.getDate()).slice(-2) + '.' + ('0' + (now.getMonth() + 1)).slice(-2) +
+                        ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+            }
+            document.getElementById('overlay-info').textContent =
+                'Işık' + tsTxt + ': ' + srcTxt + ' · yön ' + Math.round(dir) + '° · yükseklik ' + Math.round(altShown) + '°';
+        }
+
+        function toggleSunlight(enabled) {
+            window._sunlightOn = enabled;
+            if (!map) return;
+            if (enabled) {
+                addHillshade(); // 3D kapalıysa da gölge katmanı gerekli (2B'de de yön görünür)
+                map.setPaintProperty('terrain-hillshade', 'hillshade-illumination-anchor', 'map');
+                updateSunlight();
+                if (!window._sunTimer) window._sunTimer = setInterval(updateSunlight, 60000);
+                map.off('moveend', updateSunlight);
+                map.on('moveend', updateSunlight);
+                logToCSharp('info', 'Gunes/Ay isigi acik');
+            } else {
+                if (window._sunTimer) { clearInterval(window._sunTimer); window._sunTimer = null; }
+                map.off('moveend', updateSunlight);
+                if (map.getLayer('terrain-hillshade')) {
+                    // manuel gölge ayarlarına dön; 3D kapalıysa katmanı tamamen kaldır
+                    applyManualShade();
+                    if (!window._terrainOn) removeHillshade();
+                }
+                logToCSharp('info', 'Gunes/Ay isigi kapali');
+            }
+        }
+
+        function toggleTerrain(enabled, exaggeration) {
+            if (!map) return;
+            if (typeof exaggeration === 'number') currentExaggeration = exaggeration;
+            window._terrainOn = enabled; // stil geçişinde geri yükleme için
+
+            if (enabled) {
+                // DEM source ekle (ücretsiz AWS Terrarium)
+                if (!map.getSource('terrain-dem')) {
+                    map.addSource('terrain-dem', {
+                        type: 'raster-dem',
+                        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                        tileSize: 256,
+                        encoding: 'terrarium',
+                        maxzoom: 15
+                    });
+                }
+                
+                // 3D araziyi aktifleştir (exaggeration arayüzdeki kaydırıcıdan gelir; 1.0 = gerçek ölçek)
+                map.setTerrain({ source: 'terrain-dem', exaggeration: currentExaggeration });
+
+                // Yamaç gölgeleme (özellikle düz vektör stillerde yükseklik algısı için)
+                addHillshade();
+                
+                // Gökyüzü katmanı (estetik)
+                map.setFog({
+                    color: '#e5e8ec',
+                    'high-color': '#b8c8dc',
+                    'horizon-blend': 0.2,
+                    'space-color': '#1a1a2e',
+                    'star-intensity': 0.15
+                });
+                
+                logToCSharp('info', '3D arazi aktif');
+                
+                // Kullanıcıya ipucu: sağ tık + sürükle = eğme
+                document.getElementById('overlay-info').textContent = 
+                    '3D arazi aktif! Sağ tık sürükle = eğ, Ctrl+sol tık sürükle = döndür';
+                    
+                // Pitch'i otomatik 45 dereceye al
+                setTimeout(function() {
+                    map.easeTo({ pitch: 45, duration: 1500 });
+                }, 500);
+                
+            } else {
+                // Araziyi kapat
+                map.setTerrain(null);
+                map.setFog(null);
+                removeHillshade();
+
+                if (map.getSource('terrain-dem')) {
+                    map.removeSource('terrain-dem');
+                }
+                
+                // Pitch'i sıfırla
+                map.easeTo({ pitch: 0, duration: 1000 });
+                
+                logToCSharp('info', '3D arazi kapali');
+            }
+        }
+        
+        // ==================== HARİTA STİLİ DEĞİŞTİRME ====================
+        
+        var mapStyles = [
+            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap' },
+            { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: '&copy; OpenTopoMap' },
+            { name: 'Esri Uydu', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
+            { name: 'Esri Sokak', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
+            { name: 'Esri Topo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
+            { name: 'Esri Gri', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
+            { name: 'Esri NatGeo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri / NatGeo' },
+            { name: 'CartoDB Açık', url: 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', attr: '&copy; CartoDB' },
+            { name: 'CartoDB Koyu', url: 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', attr: '&copy; CartoDB' },
+            { name: 'CartoDB Voyager', url: 'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attr: '&copy; CartoDB' },
+            { name: 'CyclOSM', url: 'https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr: '&copy; CyclOSM' },
+            { name: 'OSM Humanitarian', url: 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', attr: '&copy; OSM / HOT' },
+            { name: 'Wikimedia', url: 'https://maps.wikimedia.org/osm-intl/{z}/{x}/{y}.png', attr: '&copy; Wikimedia' },
+            // Vektör stiller: yazılar istemcide çizilir -> harita döndürülünce dik kalır, DPI'da jilet keskin
+            { name: 'Vektör: Liberty', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', attr: '&copy; OpenFreeMap' },
+            { name: 'Vektör: Bright', styleUrl: 'https://tiles.openfreemap.org/styles/bright', attr: '&copy; OpenFreeMap' },
+            { name: 'Vektör: Positron', styleUrl: 'https://tiles.openfreemap.org/styles/positron', attr: '&copy; OpenFreeMap' }
+        ];
+
+        var currentMapStyleIdx = 0;
+
+        function makeRasterStyle(entry) {
+            return {
+                version: 8,
+                glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+                sources: {
+                    'osm-tiles': {
+                        type: 'raster',
+                        tiles: [entry.url],
+                        tileSize: window._rasterTileSize || 256,
+                        attribution: entry.attr || ''
+                    }
+                },
+                layers: [{ id: 'osm-tiles-layer', type: 'raster', source: 'osm-tiles', minzoom: 0, maxzoom: 19 }]
+            };
+        }
+
+        // Vektör stilde kendi sembol katmanlarımızın yazıları stilin font deposundan gelmeli
+        // (OpenFreeMap: Noto Sans). Raster stilde varsayılan yığın kullanılır.
+        function withFont(layout) {
+            if (window._vecFontStack) layout['text-font'] = window._vecFontStack;
+            return layout;
+        }
+
+        // setStyle sonrası bizim eklediğimiz her şeyi geri yükle
+        function restoreOverlays() {
+            if (window._terrainOn) {
+                if (!map.getSource('terrain-dem')) {
+                    map.addSource('terrain-dem', {
+                        type: 'raster-dem',
+                        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                        tileSize: 256, encoding: 'terrarium', maxzoom: 15
+                    });
+                }
+                map.setTerrain({ source: 'terrain-dem', exaggeration: currentExaggeration });
+                addHillshade();
+            }
+            if (window._sunlightOn) {
+                addHillshade();
+                map.setPaintProperty('terrain-hillshade', 'hillshade-illumination-anchor', 'map');
+                updateSunlight();
+            }
+            if (allPoints.length > 0) updatePinLayer(allPoints);
+            if (window._satBuildingsOn) addSatBuildings(); // 3D binalar stil geçişinde korunur
+            if (window._lastViewshed) addViewshedOverlay(window._lastViewshed); // kapsama korunur
+            renderAnnotations(); // şekil ek açıklamaları stil geçişinde de korunur
+            if (window._lastRouteData) drawRoute(window._lastRouteData);
+            if (window._lastDrawGeojson) {
+                map.addSource('draw-line', { type: 'geojson', data: window._lastDrawGeojson });
+                map.addLayer({
+                    id: 'draw-line', type: 'line', source: 'draw-line',
+                    layout: { 'line-cap': 'round', 'line-join': 'round' },
+                    paint: {
+                        'line-color': currentStyle.color || '#FF3300',
+                        'line-width': currentStyle.weight || 4,
+                        'line-opacity': currentStyle.opacity || 0.8
+                    }
+                });
+            }
+            logToCSharp('info', 'Stil gecisi sonrasi katmanlar geri yuklendi');
+        }
+
+        function restoreOverlaysWhenReady(tries) {
+            if (map.isStyleLoaded()) {
+                try { restoreOverlays(); }
+                catch (e) { logToCSharp('error', 'Geri yukleme hatasi: ' + e.message); }
+                return;
+            }
+            if (tries > 40) { logToCSharp('error', 'Stil yuklenemedi (zaman asimi)'); return; }
+            setTimeout(function() { restoreOverlaysWhenReady(tries + 1); }, 250);
+        }
+        
+        function changeMapStyle(index) {
+            if (!map || index < 0 || index >= mapStyles.length) return;
+
+            var target = mapStyles[index];
+            var current = mapStyles[currentMapStyleIdx] || mapStyles[0];
+            currentMapStyleIdx = index;
+
+            // raster -> raster: mevcut hızlı yol (yalnız karo URL'si değişir, katmanlar yerinde kalır)
+            if (!target.styleUrl && !current.styleUrl) {
+                var source = map.getSource('osm-tiles');
+                if (source) {
+                    source.setTiles([target.url]);
+                    try {
+                        var attrEl = document.querySelector('.maplibregl-ctrl-attrib');
+                        if (attrEl) attrEl.innerHTML = target.attr;
+                    } catch(e) {}
+                    logToCSharp('info', 'Harita stili: ' + target.name);
+                    document.getElementById('overlay-info').textContent = 'Harita: ' + target.name + ' | ' + allPoints.length + ' pin';
+                }
+                return;
+            }
+
+            // Vektör içeren geçiş: tam stil değişimi + katmanları otomatik geri yükleme
+            window._vecFontStack = target.styleUrl ? ['Noto Sans Regular'] : null;
+            map.setStyle(target.styleUrl ? target.styleUrl : makeRasterStyle(target));
+            restoreOverlaysWhenReady(0);
+            logToCSharp('info', 'Harita stili (tam gecis): ' + target.name);
+            document.getElementById('overlay-info').textContent = 'Harita: ' + target.name + ' | ' + allPoints.length + ' pin';
+        }
+        
+        // ==================== VIEWPORT FİLTRESİ ====================
+        
+        var viewportDebounce = null;
+        
+        function toggleViewportFilter(enabled) {
+            viewportFilterEnabled = enabled;
+            
+            if (enabled) {
+                // moveend event'ini dinle
+                map.off('moveend', onViewportChange);
+                map.on('moveend', onViewportChange);
+                
+                // Hemen filtrele
+                filterByViewport();
+                
+                logToCSharp('info', 'Viewport filtresi aktif');
+            } else {
+                map.off('moveend', onViewportChange);
+                
+                // Tüm pinleri geri getir
+                updatePinLayer(allPoints);
+                document.getElementById('overlay-info').textContent = allPoints.length + ' pin aktif';
+                
+                logToCSharp('info', 'Viewport filtresi kapali');
+            }
+        }
+        
+        function onViewportChange() {
+            // Debounce: 200ms içinde tekrar çağrılırsa öncekini iptal et
+            if (viewportDebounce) clearTimeout(viewportDebounce);
+            viewportDebounce = setTimeout(filterByViewport, 200);
+        }
+        
+        function filterByViewport() {
+            if (!viewportFilterEnabled || allPoints.length === 0) return;
+            
+            var bounds = map.getBounds();
+            
+            var visible = allPoints.filter(function(p) {
+                return bounds.contains([p.lng, p.lat]);
+            });
+            
+            updatePinLayer(visible);
+            document.getElementById('overlay-info').textContent = 
+                visible.length + ' / ' + allPoints.length + ' pin (görünen)';
+            
+            logToCSharp('info', 'Viewport: ' + visible.length + '/' + allPoints.length + ' pin');
+        }
+        
+        // Stilin ilk (bize ait olmayan) yazı katmanı: pin/çizgi katmanları bunun ALTINA
+        // eklenir ki yer adları pinlerin üstünde okunur kalsın. Raster stillerde yazı
+        // karoya gömülü olduğundan undefined döner (katman en üste eklenir, davranış aynı).
+        function baseLabelAnchor() {
+            if (!map || !map.getStyle()) return undefined;
+            var lys = map.getStyle().layers || [];
+            for (var i = 0; i < lys.length; i++) {
+                if (lys[i].type === 'symbol' &&
+                    lys[i].id.indexOf('pins-') !== 0 &&
+                    lys[i].id.indexOf('route-') !== 0 &&
+                    lys[i].id.indexOf('anno-') !== 0) return lys[i].id;
+            }
+            return undefined;
+        }
+
+        function updatePinLayer(points) {
+            // Önce eski pin layer'larını topla ve temizle
+            var style = map.getStyle();
+            var toRemove = [];
+            if (style && style.layers) {
+                style.layers.forEach(function(l) {
+                    if (l.id.indexOf('pins-layer') === 0 || l.id.indexOf('pins-circle') === 0 || l.id === 'pins-time-label' || l.id === 'pins-test' || l.id.indexOf('pins-anchor') === 0 || l.id === 'pins-leader' || l.id.indexOf('pins-balloon') === 0 || l.id.indexOf('pins-clock') === 0) {
+                        toRemove.push(l.id);
+                    }
+                });
+            }
+            toRemove.forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+            });
+            
+            // Eski source'ları temizle
+            if (style && style.sources) {
+                Object.keys(style.sources).forEach(function(srcId) {
+                    if (srcId.indexOf('pins-sub-') === 0 || srcId === 'pins' || srcId === 'pins-leader' || srcId === 'pins-anchor' || srcId === 'pins-balloon' || srcId === 'pins-clock') {
+                        if (map.getSource(srcId)) map.removeSource(srcId);
+                    }
+                });
+            }
+            
+            // Eski damla pin ikonlarını temizle
+            // ÖNEMLİ: ikonlar 'pin-dm-N' adıyla üretiliyor; eski renkler kalmasın diye
+            // doğru adlarla silinmeli (aksi halde renk/filtre değişince eski renkli ikon kalır)
+            for (var i = 0; i < 64; i++) {
+                if (map.hasImage('pin-dm-' + i)) map.removeImage('pin-dm-' + i);
+                if (map.hasImage('pin-ly-' + i)) map.removeImage('pin-ly-' + i);
+            }
+            for (var j = 0; j < 10; j++) {
+                var oldImgId = j === 0 ? 'pin-damla' : 'pin-damla-' + j;
+                if (map.hasImage(oldImgId)) map.removeImage(oldImgId);
+            }
+
+            // Eski saat kadranı ikonlarını temizle
+            (window._clockImgs || []).forEach(function(id) {
+                if (map.hasImage(id)) map.removeImage(id);
+            });
+            window._clockImgs = [];
+            
+            if (!points || points.length === 0) {
+                logToCSharp('warn', 'updatePinLayer: points bos veya 0');
+                return;
+            }
+            
+            logToCSharp('info', 'updatePinLayer basladi: ' + points.length + ' nokta, mod=' + currentPinMode);
+
+            // Balon / Saat Kadranı: kayıtlar baz istasyonu bazında TOPLULAŞTIRILIR
+            // (spiral yayma, lider çizgisi, çapa ve saat etiketi bu modlarda kullanılmaz)
+            if (currentPinMode === 'balloon' || currentPinMode === 'clock') {
+                renderAggregatedPins(points);
+                logToCSharp('info', 'updatePinLayer bitti (' + currentPinMode + '): ' + points.length + ' kayit');
+                return;
+            }
+
+            // GeoJSON oluştur
+            var geojson = {
+                type: 'FeatureCollection',
+                features: points.map(function(p) {
+                    // Layer rengi varsa onu kullan (öncelikli)
+                    var color;
+                    if (p.layerColor) {
+                        var hex = p.layerColor.replace('#', '');
+                        color = [
+                            parseInt(hex.substring(0,2), 16),
+                            parseInt(hex.substring(2,4), 16),
+                            parseInt(hex.substring(4,6), 16),
+                            200
+                        ];
+                    } else if (p.timestamp) {
+                        color = getTimeColor(new Date(p.timestamp));
+                    } else {
+                        color = [192, 70, 60, 200];
+                    }
+                    // CSS rengi
+                    var hexColor = '#' + [color[0], color[1], color[2]].map(function(c) {
+                        var h = c.toString(16);
+                        return h.length === 1 ? '0' + h : h;
+                    }).join('');
+                    return {
+                        type: 'Feature',
+                        geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+                        properties: {
+                            name: p.name || '',
+                            desc: p.desc || '',
+                            timestamp: p.timestamp || '',
+                            colorR: color[0],
+                            colorG: color[1],
+                            colorB: color[2],
+                            colorA: color[3] / 255,
+                            hexColor: hexColor,
+                            layerColor: p.layerColor || '#C0463C',
+                            layerId: p.layerId || '_',
+                            layerIcon: p.layerIcon || 'damla',
+                            origLat: (p.origLat !== undefined ? p.origLat : p.lat),
+                            origLng: (p.origLng !== undefined ? p.origLng : p.lng),
+                            timeLabel: p.timestamp ? formatTimeLabel(p.timestamp) : ''
+                        }
+                    };
+                })
+            };
+            
+            map.addSource('pins', { type: 'geojson', data: geojson });
+
+            // Lider çizgileri: yayılan her pini gerçek konumuna (çapaya) bağlar (pinlerin ALTINDA)
+            var leaderFeatures = points.filter(function(p) {
+                return p.origLng !== undefined && (p.lng !== p.origLng || p.lat !== p.origLat);
+            }).map(function(p) {
+                return { type: 'Feature', properties: {},
+                    geometry: { type: 'LineString', coordinates: [[p.origLng, p.origLat], [p.lng, p.lat]] } };
+            });
+            if (leaderFeatures.length > 0) {
+                map.addSource('pins-leader', { type: 'geojson',
+                    data: { type: 'FeatureCollection', features: leaderFeatures } });
+                map.addLayer({
+                    id: 'pins-leader', type: 'line', source: 'pins-leader',
+                    paint: { 'line-color': '#777777', 'line-width': 0.6, 'line-opacity': 0.45 }
+                }, baseLabelAnchor());
+            }
+
+            if (currentPinMode === 'symbol') {
+                // Katman bazında grupla: her katmanın kendi rengi VE kendi simgesi
+                // (damla / telefon / baz) var
+                var layersSeen = {};
+                points.forEach(function(p) {
+                    var lid = p.layerId || '_';
+                    if (!layersSeen[lid]) layersSeen[lid] = {
+                        color: p.layerColor || '#C0463C',
+                        icon: p.layerIcon || 'damla'
+                    };
+                });
+                var layerKeys = Object.keys(layersSeen);
+                if (layerKeys.length === 0) return;
+
+                layerKeys.forEach(function(lid, idx) {
+                    var info = layersSeen[lid];
+                    var imgId = 'pin-ly-' + idx;
+                    var layerId = 'pins-layer-' + idx;
+                    try {
+                        var icon = createPinIconTyped(info.icon, info.color);
+                        if (map.hasImage(imgId)) map.removeImage(imgId);
+                        map.addImage(imgId, icon.data, { pixelRatio: icon.pixelRatio });
+                        if (map.getLayer(layerId)) map.removeLayer(layerId);
+                        map.addLayer({
+                            id: layerId,
+                            type: 'symbol',
+                            source: 'pins',
+                            filter: ['==', ['get', 'layerId'], lid],
+                            layout: {
+                                'icon-image': imgId,
+                                'icon-size': ['interpolate', ['linear'], ['zoom'],
+                                    5, 0.5, 9, 0.75, 13, 1.0, 17, 1.25],
+                                'icon-allow-overlap': true,
+                                'icon-ignore-placement': true,
+                                'icon-anchor': 'bottom'
+                            },
+                            paint: { 'icon-opacity': 0.95 }
+                        }, baseLabelAnchor());
+                    } catch(e) {
+                        logToCSharp('error', 'Simge hata: ' + e.message);
+                    }
+                });
+                logToCSharp('info', 'Simge: ' + layerKeys.length + ' katman hazir');
+            } else {
+                // Profesyonel daire modu - zoom ile büyür
+                map.addLayer({
+                    id: 'pins-layer',
+                    type: 'circle',
+                    source: 'pins',
+                    paint: {
+                        'circle-radius': [
+                            'interpolate', ['linear'], ['zoom'],
+                            4, 3,
+                            8, 7,
+                            12, 14,
+                            16, 24
+                        ],
+                        'circle-color': [
+                            'rgb',
+                            ['get', 'colorR'],
+                            ['get', 'colorG'],
+                            ['get', 'colorB']
+                        ],
+                        'circle-opacity': 0.75,
+                        'circle-stroke-width': [
+                            'interpolate', ['linear'], ['zoom'],
+                            4, 1,
+                            8, 2,
+                            12, 3,
+                            16, 4
+                        ],
+                        'circle-stroke-color': '#ffffff',
+                        'circle-stroke-opacity': 0.9
+                    }
+                }, baseLabelAnchor());
+            }
+            
+            // Pin tıklama event'lerini sadece bir kere ekle
+            if (!window._pinEventsAdded) {
+                window._pinEventsAdded = true;
+                
+                // Tüm pins-layer* layer'ları için click
+                map.on('click', function(e) {
+                    var features = map.queryRenderedFeatures(e.point, {
+                        layers: map.getStyle().layers
+                            .filter(function(l) { return l.id.indexOf('pins-layer') === 0 || l.id.indexOf('pins-circle') === 0; })
+                            .map(function(l) { return l.id; })
+                    });
+                    
+                    if (features.length > 0) {
+                        var props = features[0].properties;
+                        new maplibregl.Popup()
+                            .setLngLat(e.lngLat)
+                            .setHTML(buildPopupHTMLFromProps(props))
+                            .addTo(map);
+                            
+                        notifyCSharp('pin_click', {
+                            name: props.name,
+                            lat: e.lngLat.lat,
+                            lng: e.lngLat.lng,
+                            timestamp: props.timestamp || null
+                        });
+                    }
+                });
+                
+                map.on('mouseenter', 'pins-layer', function() {
+                    map.getCanvas().style.cursor = 'pointer';
+                });
+                map.on('mouseleave', 'pins-layer', function() {
+                    if (!drawMode) map.getCanvas().style.cursor = '';
+                });
+            }
+            
+            // DEBUG: detaylı timestamp analizi
+            if (points.length > 0) {
+                var tp = points[0];
+                var tsRaw = tp.timestamp;
+                var tsType = typeof tsRaw;
+                var tsStr = String(tsRaw);
+                var lbl = '';
+                try {
+                    if (tsRaw) {
+                        if (tsRaw.getHours) {
+                            lbl = ('0'+tsRaw.getHours()).slice(-2) + ':' + ('0'+tsRaw.getMinutes()).slice(-2);
+                        } else {
+                            var m = String(tsRaw).match(/T(\d{2}):(\d{2})/);
+                            lbl = m ? m[1]+':'+m[2] : 'NO_MATCH';
+                        }
+                    } else { lbl = 'FALSY'; }
+                } catch(e) { lbl = 'ERR:'+e.message; }
+                var msg = 'DBG: type=' + tsType + ' raw=' + tsStr + ' lbl=' + lbl;
+                document.getElementById('overlay-info').textContent = msg;
+            }
+            
+            // Saat etiketi layer'ı
+            if (map.getSource('pins-time-label')) map.removeSource('pins-time-label');
+            map.addSource('pins-time-label', { type: 'geojson', data: geojson });
+            map.addLayer({
+                id: 'pins-time-label',
+                type: 'symbol',
+                source: 'pins-time-label',
+                filter: ['!=', ['get', 'timeLabel'], ''],
+                layout: withFont({
+                    'text-field': ['get', 'timeLabel'],
+                    'text-size': ['interpolate', ['linear'], ['zoom'],
+                        8, 8, 12, 10, 16, 12],
+                    'text-anchor': 'left',
+                    'text-offset': [1.3, 0.3],
+                    'text-allow-overlap': false,
+                    'text-optional': true
+                }),
+                paint: {
+                    'text-color': '#222222',
+                    'text-halo-color': '#ffffff',
+                    'text-halo-width': 2
+                }
+            });
+
+            // Çapa (anchor): aynı noktada >1 kayıt olan grubun GERÇEK konumu + kayıt sayısı (en üstte)
+            if (clusterAnchors && clusterAnchors.length > 0) {
+                var anchorFeatures = clusterAnchors.map(function(a) {
+                    return { type: 'Feature',
+                        properties: { label: String(a.count) },
+                        geometry: { type: 'Point', coordinates: [a.lng, a.lat] } };
+                });
+                map.addSource('pins-anchor', { type: 'geojson',
+                    data: { type: 'FeatureCollection', features: anchorFeatures } });
+                map.addLayer({
+                    id: 'pins-anchor', type: 'circle', source: 'pins-anchor',
+                    paint: {
+                        'circle-radius': 4,
+                        'circle-color': '#3a3a3a',
+                        'circle-stroke-color': '#ffffff',
+                        'circle-stroke-width': 1.5,
+                        'circle-opacity': 0.9
+                    }
+                }, baseLabelAnchor());
+                map.addLayer({
+                    id: 'pins-anchor-label', type: 'symbol', source: 'pins-anchor',
+                    layout: withFont({
+                        'text-field': ['get', 'label'],
+                        'text-size': 10,
+                        'text-anchor': 'top',
+                        'text-offset': [0, 0.6],
+                        'text-allow-overlap': true
+                    }),
+                    paint: {
+                        'text-color': '#444444',
+                        'text-halo-color': '#ffffff',
+                        'text-halo-width': 2
+                    }
+                });
+            }
+
+            logToCSharp('info', 'updatePinLayer bitti: ' + points.length + ' nokta');
+        }
+
+        // ==================== TOPLULAŞTIRILMIŞ MODLAR (Balon / Saat Kadranı) ====================
+
+        function hexToRgbStr(hex) {
+            var h = (hex || '#C0463C').replace('#', '');
+            return parseInt(h.substring(0, 2), 16) + ',' + parseInt(h.substring(2, 4), 16) + ',' + parseInt(h.substring(4, 6), 16);
+        }
+
+        // 24 saatlik kadran ikonu: dolu dilim = o saatte kayıt, opaklık = yoğunluk,
+        // merkez = toplam kayıt. 2x çözünürlükte çizilir (pixelRatio:2 -> keskin).
+        function drawClockIcon(colorHex, count, hours) {
+            var scale = 2;
+            var r = Math.min(28, Math.round(12 + 3.2 * Math.sqrt(count)));
+            var t = Math.max(6, Math.round(r * 0.42));
+            var s = (r + 2) * 2;
+            var canvas = document.createElement('canvas');
+            canvas.width = s * scale; canvas.height = s * scale;
+            var ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+            var c = s / 2;
+            var maxH = 1;
+            for (var m = 0; m < 24; m++) if (hours[m] > maxH) maxH = hours[m];
+
+            ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
+
+            ctx.beginPath(); ctx.arc(c, c, r - t / 2, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(0,0,0,0.10)'; ctx.lineWidth = t; ctx.stroke();
+
+            var rgb = hexToRgbStr(colorHex);
+            for (var h = 0; h < 24; h++) {
+                if (!hours[h]) continue;
+                var a0 = (h * 15 - 90) * Math.PI / 180 + 0.02;
+                var a1 = ((h + 1) * 15 - 90) * Math.PI / 180 - 0.02;
+                var alpha = 0.45 + 0.55 * (hours[h] / maxH);
+                ctx.beginPath(); ctx.arc(c, c, r - t / 2, a0, a1);
+                ctx.strokeStyle = 'rgba(' + rgb + ',' + alpha.toFixed(2) + ')';
+                ctx.lineWidth = t; ctx.stroke();
+            }
+
+            ctx.beginPath(); ctx.arc(c, c, r - t, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff'; ctx.fill();
+            var fs = Math.max(9, Math.min(13, Math.round((r - t) * 0.9) - String(count).length));
+            ctx.fillStyle = '#1a1a1a';
+            ctx.font = '500 ' + fs + 'px "Segoe UI", sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(count), c, c + 0.5);
+
+            return { data: ctx.getImageData(0, 0, s * scale, s * scale) };
+        }
+
+        function renderAggregatedPins(points) {
+            // Baz istasyonu bazında grupla — GERÇEK koordinat kullanılır, katmanlar ayrı tutulur
+            var groups = {};
+            points.forEach(function(p) {
+                var lng = (p.origLng !== undefined) ? p.origLng : p.lng;
+                var lat = (p.origLat !== undefined) ? p.origLat : p.lat;
+                var key = (p.layerId || '') + '|' + lng.toFixed(6) + ',' + lat.toFixed(6);
+                var g = groups[key];
+                if (!g) {
+                    g = groups[key] = { lng: lng, lat: lat, count: 0, color: p.layerColor || '#C0463C',
+                        name: p.name || '', tmin: null, tmax: null, hours: [] };
+                    for (var h = 0; h < 24; h++) g.hours.push(0);
+                }
+                g.count++;
+                if (p.timestamp) {
+                    if (!g.tmin || p.timestamp < g.tmin) g.tmin = p.timestamp;
+                    if (!g.tmax || p.timestamp > g.tmax) g.tmax = p.timestamp;
+                    var hh = parseInt(String(p.timestamp).substr(11, 2), 10);
+                    if (!isNaN(hh) && hh >= 0 && hh < 24) g.hours[hh]++;
+                }
+            });
+            var keys = Object.keys(groups);
+            logToCSharp('info', 'Toplulastirma: ' + keys.length + ' baz istasyonu (' + currentPinMode + ')');
+
+            var features = [];
+            keys.forEach(function(k, i) {
+                var g = groups[k];
+                var props = { count: g.count, color: g.color, name: g.name,
+                    tmin: g.tmin || '', tmax: g.tmax || '', iconId: '' };
+                if (currentPinMode === 'clock') {
+                    var iconId = 'pin-clock-' + i;
+                    var icon = drawClockIcon(g.color, g.count, g.hours);
+                    map.addImage(iconId, icon.data, { pixelRatio: 2 });
+                    window._clockImgs.push(iconId);
+                    props.iconId = iconId;
+                }
+                features.push({ type: 'Feature', properties: props,
+                    geometry: { type: 'Point', coordinates: [g.lng, g.lat] } });
+            });
+
+            var srcId = (currentPinMode === 'clock') ? 'pins-clock' : 'pins-balloon';
+            map.addSource(srcId, { type: 'geojson',
+                data: { type: 'FeatureCollection', features: features } });
+
+            if (currentPinMode === 'clock') {
+                map.addLayer({
+                    id: 'pins-clock', type: 'symbol', source: 'pins-clock',
+                    layout: {
+                        'icon-image': ['get', 'iconId'],
+                        'icon-allow-overlap': true,
+                        'icon-ignore-placement': true
+                    }
+                }, baseLabelAnchor());
+            } else {
+                map.addLayer({
+                    id: 'pins-balloon', type: 'circle', source: 'pins-balloon',
+                    paint: {
+                        'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'count']],
+                            1, 9, 4, 14, 10, 20, 16, 27],
+                        'circle-color': ['get', 'color'],
+                        'circle-opacity': 0.9,
+                        'circle-stroke-color': '#ffffff',
+                        'circle-stroke-width': 2
+                    }
+                }, baseLabelAnchor());
+                map.addLayer({
+                    id: 'pins-balloon-label', type: 'symbol', source: 'pins-balloon',
+                    layout: withFont({
+                        'text-field': ['to-string', ['get', 'count']],
+                        'text-size': ['interpolate', ['linear'], ['sqrt', ['get', 'count']],
+                            1, 10, 16, 14],
+                        'text-allow-overlap': true
+                    }),
+                    paint: {
+                        'text-color': '#ffffff',
+                        'text-halo-color': 'rgba(0,0,0,0.35)',
+                        'text-halo-width': 1
+                    }
+                });
+            }
+
+            // Tıklama: baz istasyonu özeti (isim, kayıt sayısı, ilk-son zaman)
+            if (!window._aggEventsAdded) {
+                window._aggEventsAdded = true;
+                ['pins-balloon', 'pins-clock'].forEach(function(layerId) {
+                    map.on('click', layerId, function(e) {
+                        var pr = e.features[0].properties;
+                        var co = e.features[0].geometry.coordinates;
+                        var html = '<div style="font-family:Segoe UI,sans-serif">';
+                        if (pr.name) html += '<b>' + escapeHTML(String(pr.name)) + '</b><br>';
+                        html += 'Kayıt: ' + pr.count + '<br>';
+                        if (pr.tmin) html += 'İlk: ' + new Date(pr.tmin).toLocaleString('tr-TR') + '<br>';
+                        if (pr.tmax) html += 'Son: ' + new Date(pr.tmax).toLocaleString('tr-TR') + '<br>';
+                        html += viewshedControlsHTML(Number(co[1]), Number(co[0]));
+                        html += '</div>';
+                        new maplibregl.Popup()
+                            .setLngLat(co)
+                            .setHTML(html).addTo(map);
+                    });
+                    map.on('mouseenter', layerId, function() { map.getCanvas().style.cursor = 'pointer'; });
+                    map.on('mouseleave', layerId, function() { if (!drawMode) map.getCanvas().style.cursor = ''; });
+                });
+            }
+        }
+
+        // ==================== KRONOLOJİK ROTA (Rota Analizi penceresi) ====================
+
+        function fmtHM(iso) {
+            var m = String(iso).match(/T(\d{2}):(\d{2})/);
+            return m ? m[1] + ':' + m[2] : '';
+        }
+
+        // hex rengi hedefe (rgb dizisi) f oranında karıştır
+        function mixHex(hex, target, f) {
+            var h = (hex || '#C0463C').replace('#', '');
+            var r = parseInt(h.substring(0, 2), 16), g = parseInt(h.substring(2, 4), 16), b = parseInt(h.substring(4, 6), 16);
+            r = Math.round(r + (target[0] - r) * f);
+            g = Math.round(g + (target[1] - g) * f);
+            b = Math.round(b + (target[2] - b) * f);
+            return 'rgb(' + r + ',' + g + ',' + b + ')';
+        }
+
+        function ensureRouteArrowIcon() {
+            if (map.hasImage('route-arrow')) return;
+            var s = 3, w = 14, h = 14;
+            var cv = document.createElement('canvas');
+            cv.width = w * s; cv.height = h * s;
+            var cx = cv.getContext('2d');
+            cx.scale(s, s);
+            cx.beginPath();
+            cx.moveTo(2.5, 3); cx.lineTo(12, 7); cx.lineTo(2.5, 11);
+            cx.closePath();
+            cx.fillStyle = '#3a3a3a';
+            cx.fill();
+            cx.strokeStyle = 'rgba(255,255,255,0.9)';
+            cx.lineWidth = 1.2;
+            cx.stroke();
+            map.addImage('route-arrow', cx.getImageData(0, 0, w * s, h * s), { pixelRatio: s });
+        }
+
+        function clearRoute() {
+            ['route-lines', 'route-arrows', 'route-leg-labels', 'route-stops',
+             'route-stop-nums', 'route-stop-labels'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+            });
+            ['route-lines', 'route-arrows', 'route-leg-labels', 'route-stops'].forEach(function(id) {
+                if (map.getSource(id)) map.removeSource(id);
+            });
+        }
+
+        function drawRoute(data) {
+            if (!map) return;
+            clearRoute();
+            window._lastRouteData = data; // stil geçişinde geri yükleme için
+            if (!data || !data.routes || data.routes.length === 0) return;
+            ensureRouteArrowIcon();
+
+            var lineFeats = [], arrowFeats = [], legLabelFeats = [], stopFeats = [];
+            var allCoords = [];
+
+            data.routes.forEach(function(rt) {
+                var stops = rt.stops || [];
+                if (stops.length === 0) return;
+                var t0 = new Date(stops[0].arr).getTime();
+                var t1 = new Date(stops[stops.length - 1].dep).getTime();
+                var span = Math.max(60000, t1 - t0);
+
+                stops.forEach(function(s, i) {
+                    allCoords.push([s.lng, s.lat]);
+                    var times = fmtHM(s.arr);
+                    if (s.dep !== s.arr) times += '–' + fmtHM(s.dep);
+                    stopFeats.push({ type: 'Feature',
+                        properties: { color: rt.color, num: String(i + 1), times: times,
+                            name: s.name || '', count: s.count },
+                        geometry: { type: 'Point', coordinates: [s.lng, s.lat] } });
+
+                    if (i === 0) return;
+                    var a = stops[i - 1], b = s;
+
+                    // Kavis: kirişin ortasından sola dik ofset -> gidiş/dönüş ayrı yaydan geçer
+                    var mx = (a.lng + b.lng) / 2, my = (a.lat + b.lat) / 2;
+                    var dx = b.lng - a.lng, dy = b.lat - a.lat;
+                    var latCos = Math.cos(my * Math.PI / 180); if (latCos < 0.2) latCos = 0.2;
+                    var k = 0.18;
+                    var c = [mx - dy * k / latCos, my + dx * latCos * k];
+                    var pts = [];
+                    for (var t = 0; t <= 24; t++) {
+                        var u = t / 24, v = 1 - u;
+                        pts.push([v * v * a.lng + 2 * v * u * c[0] + u * u * b.lng,
+                                  v * v * a.lat + 2 * v * u * c[1] + u * u * b.lat]);
+                    }
+
+                    // Renk: gün ilerledikçe açıktan koyuya (katman rengi üzerinden)
+                    var f = (new Date(a.dep).getTime() - t0) / span;
+                    if (f < 0) f = 0; if (f > 1) f = 1;
+                    var col = (f < 0.5)
+                        ? mixHex(rt.color, [255, 255, 255], 0.45 * (1 - f * 2))
+                        : mixHex(rt.color, [20, 25, 35], 0.45 * ((f - 0.5) * 2));
+                    lineFeats.push({ type: 'Feature', properties: { color: col },
+                        geometry: { type: 'LineString', coordinates: pts } });
+
+                    // Ok + bacak saat etiketi: kavisin tepe noktasında
+                    // (kuadratik Bezier'de t=0.5 teğeti kirişe paraleldir)
+                    var apex = [0.25 * a.lng + 0.5 * c[0] + 0.25 * b.lng,
+                                0.25 * a.lat + 0.5 * c[1] + 0.25 * b.lat];
+                    var brg = Math.atan2(dx * latCos, dy) * 180 / Math.PI;
+                    arrowFeats.push({ type: 'Feature', properties: { rot: brg - 90 },
+                        geometry: { type: 'Point', coordinates: apex } });
+                    legLabelFeats.push({ type: 'Feature',
+                        properties: { label: fmtHM(a.dep) + ' → ' + fmtHM(b.arr) },
+                        geometry: { type: 'Point', coordinates: apex } });
+                });
+            });
+
+            map.addSource('route-lines', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: lineFeats } });
+            map.addSource('route-arrows', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: arrowFeats } });
+            map.addSource('route-leg-labels', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: legLabelFeats } });
+            map.addSource('route-stops', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: stopFeats } });
+
+            map.addLayer({ id: 'route-lines', type: 'line', source: 'route-lines',
+                paint: { 'line-color': ['get', 'color'], 'line-width': 2.5, 'line-opacity': 0.95 } },
+                baseLabelAnchor());
+            map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route-arrows',
+                layout: {
+                    'icon-image': 'route-arrow', 'icon-size': 0.9,
+                    'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map',
+                    'icon-allow-overlap': true, 'icon-ignore-placement': true
+                } }, baseLabelAnchor());
+            map.addLayer({ id: 'route-leg-labels', type: 'symbol', source: 'route-leg-labels',
+                layout: withFont({
+                    'text-field': ['get', 'label'], 'text-size': 10,
+                    'text-offset': [0, -1.3], 'text-allow-overlap': false
+                }),
+                paint: { 'text-color': '#555555', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+            map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops',
+                paint: {
+                    'circle-radius': ['case', ['>=', ['length', ['get', 'num']], 3], 13.5, 11],
+                    'circle-color': ['get', 'color'],
+                    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2
+                } });
+            map.addLayer({ id: 'route-stop-nums', type: 'symbol', source: 'route-stops',
+                layout: withFont({
+                    'text-field': ['get', 'num'],
+                    'text-size': ['case', ['>=', ['length', ['get', 'num']], 3], 10, 12],
+                    'text-allow-overlap': true
+                }),
+                paint: { 'text-color': '#ffffff' } });
+            map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops',
+                layout: withFont({
+                    'text-field': ['get', 'times'], 'text-size': 10,
+                    'text-anchor': 'top', 'text-offset': [0, 1.5], 'text-allow-overlap': false
+                }),
+                paint: { 'text-color': '#333333', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+
+            // Durak tıklaması: baz adı + zaman aralığı + kayıt sayısı
+            if (!window._routeEventsAdded) {
+                window._routeEventsAdded = true;
+                map.on('click', 'route-stops', function(e) {
+                    var pr = e.features[0].properties;
+                    var html = '<div style="font-family:Segoe UI,sans-serif">';
+                    html += '<b>Durak ' + pr.num + '</b><br>';
+                    if (pr.name) html += escapeHTML(String(pr.name)) + '<br>';
+                    html += 'Saat: ' + pr.times + '<br>Kayıt: ' + pr.count;
+                    html += '</div>';
+                    new maplibregl.Popup()
+                        .setLngLat(e.features[0].geometry.coordinates)
+                        .setHTML(html).addTo(map);
+                });
+                map.on('mouseenter', 'route-stops', function() { map.getCanvas().style.cursor = 'pointer'; });
+                map.on('mouseleave', 'route-stops', function() { if (!drawMode) map.getCanvas().style.cursor = ''; });
+            }
+
+            if (allCoords.length > 1) {
+                var bounds = allCoords.reduce(function(bd, co) { return bd.extend(co); },
+                    new maplibregl.LngLatBounds(allCoords[0], allCoords[0]));
+                map.fitBounds(bounds, { padding: 80, maxZoom: 15 });
+            } else if (allCoords.length === 1) {
+                map.easeTo({ center: allCoords[0], zoom: 14 });
+            }
+
+            logToCSharp('info', 'Rota cizildi: ' + stopFeats.length + ' durak, ' + lineFeats.length + ' bacak');
+        }
+
+        // ==================== KAPSAMA (GÖRÜŞ ALANI / VIEWSHED) ANALİZİ ====================
+        // Terrarium DEM karolarından yükseklik okunur; kule tepesinden 480 ışın taranır.
+        // Bir noktadan önceki azami arazi açısı o noktanın açısından büyükse nokta
+        // TEPENİN ARKASINDADIR (görünmez). Radyo ufku k=4/3 eğrilik düzeltmesi uygulanır.
+
+        var demTiles = {};  // "z/x/y" -> {data: Uint8ClampedArray} | {err:true}
+
+        function loadDemTile(z, x, y) {
+            var key = z + '/' + x + '/' + y;
+            if (demTiles[key]) return demTiles[key].promise;
+            var entry = {};
+            demTiles[key] = entry;
+            entry.promise = new Promise(function(res) {
+                var img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = function() {
+                    try {
+                        var cv = document.createElement('canvas');
+                        cv.width = 256; cv.height = 256;
+                        var cx = cv.getContext('2d');
+                        cx.drawImage(img, 0, 0);
+                        entry.data = cx.getImageData(0, 0, 256, 256).data;
+                    } catch (e) { entry.err = true; }
+                    res();
+                };
+                img.onerror = function() { entry.err = true; res(); };
+                img.src = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + z + '/' + x + '/' + y + '.png';
+            });
+            return entry.promise;
+        }
+
+        function demMercPx(z, lat, lng) {
+            var world = 256 * Math.pow(2, z);
+            var s = Math.sin(lat * Math.PI / 180);
+            s = Math.min(0.9999, Math.max(-0.9999, s));
+            return [ (lng + 180) / 360 * world,
+                     (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world ];
+        }
+
+        function demElev(z, lat, lng) {
+            var p = demMercPx(z, lat, lng);
+            var tx = Math.floor(p[0] / 256), ty = Math.floor(p[1] / 256);
+            var e = demTiles[z + '/' + tx + '/' + ty];
+            if (!e || !e.data) return null;
+            var ix = Math.min(255, Math.max(0, Math.floor(p[0] - tx * 256)));
+            var iy = Math.min(255, Math.max(0, Math.floor(p[1] - ty * 256)));
+            var o = (iy * 256 + ix) * 4, d = e.data;
+            return (d[o] * 256 + d[o + 1] + d[o + 2] / 256) - 32768;
+        }
+
+        function clearViewshed() {
+            ['viewshed-img', 'viewshed-center'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+                if (map.getSource(id)) map.removeSource(id);
+            });
+            window._lastViewshed = null;
+        }
+
+        function addViewshedOverlay(vs) {
+            map.addSource('viewshed-img', { type: 'image', url: vs.url, coordinates: vs.coords });
+            map.addLayer({ id: 'viewshed-img', type: 'raster', source: 'viewshed-img',
+                paint: { 'raster-opacity': 0.38, 'raster-resampling': 'linear' } }, baseLabelAnchor());
+            map.addSource('viewshed-center', { type: 'geojson', data: { type: 'Feature', properties: {},
+                geometry: { type: 'Point', coordinates: vs.center } } });
+            map.addLayer({ id: 'viewshed-center', type: 'circle', source: 'viewshed-center',
+                paint: { 'circle-radius': 5, 'circle-color': '#2e7d32',
+                    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+        }
+
+        function startViewshed(lat, lng) {
+            var antH = parseFloat((document.getElementById('vs-h') || {}).value) || 30;
+            var radKm = parseFloat((document.getElementById('vs-r') || {}).value) || 5;
+            radKm = Math.min(20, Math.max(0.5, radKm));
+            var R = radKm * 1000;
+            var z = R <= 3000 ? 13 : (R <= 7000 ? 12 : (R <= 14000 ? 11 : 10));
+
+            document.getElementById('overlay-info').textContent = 'Kapsama: yükseklik verisi yükleniyor...';
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var dLat = R / 111320, dLng = R / (111320 * latCos);
+            var p1 = demMercPx(z, lat + dLat, lng - dLng);
+            var p2 = demMercPx(z, lat - dLat, lng + dLng);
+            var proms = [];
+            for (var tx = Math.floor(p1[0] / 256); tx <= Math.floor(p2[0] / 256); tx++)
+                for (var ty = Math.floor(p1[1] / 256); ty <= Math.floor(p2[1] / 256); ty++)
+                    proms.push(loadDemTile(z, tx, ty));
+            Promise.all(proms).then(function() {
+                try { runViewshed(lat, lng, antH, 1.5, R, z); }
+                catch (e) {
+                    document.getElementById('overlay-info').textContent = 'Kapsama hatası: ' + e.message;
+                    logToCSharp('error', 'Viewshed: ' + e.message);
+                }
+            });
+        }
+
+        function runViewshed(lat0, lng0, antH, rxH, R, z) {
+            var latCos = Math.max(0.2, Math.cos(lat0 * Math.PI / 180));
+            var h0 = demElev(z, lat0, lng0);
+            if (h0 === null) {
+                document.getElementById('overlay-info').textContent = 'Kapsama: yükseklik verisi alınamadı';
+                return;
+            }
+            var hTower = h0 + antH;
+            var effRe = 6371000 * 4 / 3;   // radyo ufku (k=4/3)
+
+            var N = 640;
+            var cv = document.createElement('canvas');
+            cv.width = N; cv.height = N;
+            var ctx = cv.getContext('2d');
+            var scale = N / (2 * R);
+
+            // zemin: analiz dairesi içinde "göremez" rengi (soluk kızıl, opak — katman
+            // şeffaflığı raster-opacity ile verilir, üst üste binme koyulaşmaz)
+            ctx.beginPath(); ctx.arc(N / 2, N / 2, N / 2, 0, Math.PI * 2);
+            ctx.fillStyle = '#d08a7c'; ctx.fill();
+
+            var rays = 480, steps = 170, stepM = R / steps;
+            ctx.strokeStyle = '#3fae5f';
+            ctx.lineCap = 'butt';
+            ctx.lineWidth = 2 * Math.PI * (N / 2) / rays + 1.5;
+            var visCount = 0, totCount = 0;
+
+            for (var ri = 0; ri < rays; ri++) {
+                var az = ri / rays * Math.PI * 2;
+                var sinA = Math.sin(az), cosA = Math.cos(az);
+                var maxTan = -1e9, runStart = -1;
+                for (var si = 1; si <= steps; si++) {
+                    var d = si * stepM;
+                    var h = demElev(z, lat0 + d * cosA / 111320, lng0 + d * sinA / (111320 * latCos));
+                    var vis = false;
+                    if (h !== null) {
+                        var drop = d * d / (2 * effRe);
+                        vis = ((h + rxH - drop - hTower) / d) >= maxTan;   // alıcı görüş hattında mı
+                        var tanTer = (h - drop - hTower) / d;              // arazi sırtı açısı
+                        if (tanTer > maxTan) maxTan = tanTer;
+                    }
+                    totCount++;
+                    if (vis) { visCount++; if (runStart < 0) runStart = d - stepM; }
+                    if ((!vis || si === steps) && runStart >= 0) {
+                        var dEnd = vis ? d : (d - stepM);
+                        ctx.beginPath();
+                        ctx.moveTo(N / 2 + runStart * sinA * scale, N / 2 - runStart * cosA * scale);
+                        ctx.lineTo(N / 2 + dEnd * sinA * scale, N / 2 - dEnd * cosA * scale);
+                        ctx.stroke();
+                        runStart = -1;
+                    }
+                }
+            }
+
+            // dış sınır halkası
+            ctx.beginPath(); ctx.arc(N / 2, N / 2, N / 2 - 1, 0, Math.PI * 2);
+            ctx.strokeStyle = '#444444'; ctx.lineWidth = 2; ctx.setLineDash([7, 6]); ctx.stroke();
+
+            var dLat = R / 111320, dLng = R / (111320 * latCos);
+            clearViewshed();
+            var vs = {
+                url: cv.toDataURL(),
+                coords: [[lng0 - dLng, lat0 + dLat], [lng0 + dLng, lat0 + dLat],
+                         [lng0 + dLng, lat0 - dLat], [lng0 - dLng, lat0 - dLat]],
+                center: [lng0, lat0]
+            };
+            addViewshedOverlay(vs);
+            window._lastViewshed = vs;
+
+            var pct = Math.round(100 * visCount / Math.max(1, totCount));
+            document.getElementById('overlay-info').textContent =
+                'Kapsama: yeşil = kule görüş alanı (~%' + pct + ') · anten ' + antH +
+                ' m · yarıçap ' + (R / 1000) + ' km · arazi LOS (k=4/3)';
+            logToCSharp('info', 'Viewshed hazir: %' + pct + ' gorunur (z' + z + ')');
+        }
+
+        // Popup içi kontroller: anten yüksekliği + yarıçap + analiz butonu
+        function viewshedControlsHTML(lat, lng) {
+            if (isNaN(lat) || isNaN(lng)) return '';
+            return '<div style="margin-top:6px;border-top:1px solid #ddd;padding-top:6px;font-size:12px">' +
+                'Anten <input id="vs-h" type="number" value="30" min="2" max="200" style="width:46px"> m &nbsp; ' +
+                'Yarıçap <input id="vs-r" type="number" value="5" min="1" max="20" style="width:40px"> km<br>' +
+                '<button style="margin-top:5px;cursor:pointer" onclick="startViewshed(' +
+                lat.toFixed(6) + ',' + lng.toFixed(6) + ')">&#128225; Kapsama analizi</button></div>';
+        }
+
+        function buildPopupHTMLFromProps(p) {
+            var la = Number(p.origLat !== undefined ? p.origLat : p.lat);
+            var lo = Number(p.origLng !== undefined ? p.origLng : p.lng);
+            var html = '<div style="font-family:Segoe UI,sans-serif">';
+            if (p.name) html += '<b>' + escapeHTML(p.name) + '</b><br>';
+            if (!isNaN(la) && !isNaN(lo)) html += 'Lat: ' + la.toFixed(6) + '<br>Lng: ' + lo.toFixed(6) + '<br>';
+            if (p.timestamp) html += 'Zaman: ' + new Date(p.timestamp).toLocaleString('tr-TR') + '<br>';
+            if (p.desc) html += '<small>' + escapeHTML(String(p.desc).substring(0, 200)) + '</small>';
+            html += viewshedControlsHTML(la, lo);
+            html += '</div>';
+            return html;
+        }
+        
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+        
+        function formatTimeLabel(ts) {
+            if (!ts) return '';
+            try {
+                // Date objesi ise direkt kullan
+                if (typeof ts === 'object' && ts.getHours) {
+                    var hh = ('0' + ts.getHours()).slice(-2);
+                    var mm = ('0' + ts.getMinutes()).slice(-2);
+                    return hh + ':' + mm;
+                }
+                // String ise regex ile parse
+                var s = String(ts);
+                var match = s.match(/T(\d{2}):(\d{2})/);
+                if (match) return match[1] + ':' + match[2];
+                // Fallback: Date parse
+                var d = new Date(s);
+                if (!isNaN(d.getTime())) {
+                    var hh2 = ('0' + d.getHours()).slice(-2);
+                    var mm2 = ('0' + d.getMinutes()).slice(-2);
+                    return hh2 + ':' + mm2;
+                }
+                return '';
+            } catch(e) { return ''; }
+        }
+        
+        function getTimeColor(date) {
+            if (!allPoints || allPoints.length < 2) return [255, 51, 0, 200];
+            
+            var times = allPoints
+                .filter(function(p) { return p.timestamp; })
+                .map(function(p) { return new Date(p.timestamp).getTime(); });
+            
+            if (times.length < 2) return [255, 51, 0, 200];
+            
+            var minT = Math.min.apply(null, times);
+            var maxT = Math.max.apply(null, times);
+            var range = maxT - minT;
+            if (range === 0) return [255, 51, 0, 200];
+            
+            var ratio = (date.getTime() - minT) / range;
+            var r, g, b;
+            if (ratio < 0.5) {
+                var r2 = ratio * 2;
+                r = Math.floor(r2 * 255);
+                g = Math.floor(r2 * 200 + 50);
+                b = Math.floor((1 - r2) * 255);
+            } else {
+                var r2 = (ratio - 0.5) * 2;
+                r = 255;
+                g = Math.floor((1 - r2) * 200 + 50);
+                b = Math.floor((1 - r2) * 100);
+            }
+            return [r, g, b, 200];
+        }
+        
+        // ==================== PİN YÜKLEME ====================
+
+        // Aynı koordinatlı grupları, MEVCUT zoom'da ekranda ~14px aralık verecek
+        // spirale diz. Çapa (gerçek konum) sabit kalır; dürüstlük için yayılma
+        // yarıçapı 250 m ile sınırlıdır (çok uzak zoom'da pinler yine birleşebilir —
+        // o ölçekte Sayılı Balon modu doğru araçtır).
+        function applySpreadForZoom() {
+            if (!window._spreadGroups) return;
+            clusterAnchors = [];
+            var zoom = map ? map.getZoom() : 12;
+            var GOLDEN = Math.PI * (3 - Math.sqrt(5)); // ~137.5° altın açı
+
+            window._spreadGroups.forEach(function(group) {
+                var lat0 = group[0].origLat;
+                var latRad = lat0 * Math.PI / 180;
+                var latCos = Math.max(0.2, Math.cos(latRad));
+                var mpp = 156543.03392 * latCos / Math.pow(2, zoom); // metre/piksel (Web Mercator)
+
+                group.forEach(function(p, i) {
+                    var rPx = 14 * Math.sqrt(i + 1);                  // ekranda hedef aralık
+                    var rM = Math.min(250, Math.max(4, rPx * mpp));   // 4 m..250 m sınırı
+                    var rLat = rM / 111320;                           // metre -> enlem derecesi
+                    var ang = i * GOLDEN;
+                    p.lat = p.origLat + Math.sin(ang) * rLat;
+                    p.lng = p.origLng + Math.cos(ang) * rLat / latCos;
+                });
+                clusterAnchors.push({
+                    lng: group[0].origLng,
+                    lat: group[0].origLat,
+                    count: group.length
+                });
+            });
+        }
+
+        function loadLayers(layerList) {
+            layers = layerList || [];
+            
+            // Tüm görünür layer'lardan pinleri düzleştir, layer rengini ekle
+            allPoints = [];
+            layers.forEach(function(layer) {
+                if (layer.visible === false) return;
+                layer.points.forEach(function(p) {
+                    allPoints.push({
+                        lat: p.lat,
+                        lng: p.lng,
+                        name: p.name || '',
+                        desc: p.desc || '',
+                        timestamp: p.timestamp || null,
+                        layerId: layer.id,
+                        layerColor: layer.color || '#FF3300',
+                        layerIcon: layer.icon || 'damla',
+                        layerName: layer.name || ''
+                    });
+                });
+            });
+            
+            // Aynı koordinattaki pinleri spiralle dağıt — yarıçap EKRAN PİKSELİ bazlı
+            // hesaplanır ve zoom değişince yeniden uygulanır (aşağıda zoomend handler).
+            // Eski sabit ~6m adım uzak zoom'da 1 pikselin altında kalıyor, pinler üst
+            // üste görünüyordu.
+            clusterAnchors = [];
+            var coordMap = {};
+            allPoints.forEach(function(p) {
+                p.origLng = p.lng;   // gerçek koordinatı sakla (veri bütünlüğü + çapa)
+                p.origLat = p.lat;
+                var key = p.lng.toFixed(6) + ',' + p.lat.toFixed(6);
+                if (!coordMap[key]) coordMap[key] = [];
+                coordMap[key].push(p);
+            });
+            window._spreadGroups = [];
+            Object.keys(coordMap).forEach(function(key) {
+                if (coordMap[key].length > 1) window._spreadGroups.push(coordMap[key]);
+            });
+            applySpreadForZoom();
+            
+            logToCSharp('info', allPoints.length + ' pin duzlestirildi (' + layers.length + ' layer)');
+            
+            var loadingEl = document.getElementById('loading');
+            loadingEl.style.display = 'block';
+            
+            var pts = allPoints;
+            
+            setTimeout(function() {
+                try {
+                    updatePinLayer(pts);
+                    if (pts.length > 0) fitToPoints(pts);
+                    loadingEl.style.display = 'none';
+                    document.getElementById('overlay-info').textContent = pts.length + ' pin, ' + layers.length + ' layer';
+                    logToCSharp('info', pts.length + ' pin render edildi');
+                } catch(e) {
+                    loadingEl.style.display = 'none';
+                    document.getElementById('overlay-info').textContent = 'HATA: ' + e.message;
+                    logToCSharp('error', 'Render hatasi: ' + e.message);
+                }
+            }, 50);
+        }
+        
+        // Otomatik çerçeveleme bayrağı (varsayılan açık). force=true ile "Tüm pinleri gör"
+        // butonu bayrağa bakmadan yine de çalışır.
+        window._autoFrame = (window._autoFrame === undefined) ? true : window._autoFrame;
+
+        function fitToPoints(points, force) {
+            if (!force && !window._autoFrame) return;   // otomatik çerçeveleme kapalı
+            if (!points || points.length === 0) return;
+
+            var bounds = new maplibregl.LngLatBounds();
+            points.forEach(function(p) {
+                bounds.extend([p.lng, p.lat]);
+            });
+
+            map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 1500 });
+        }
+        
+        // ==================== STİL GÜNCELLEME ====================
+        
+        function updateLineStyle(style) {
+            if (!style) return;
+            currentStyle = style;
+            
+            if (map.getLayer('draw-line')) {
+                map.setPaintProperty('draw-line', 'line-color', style.color || '#FF3300');
+                map.setPaintProperty('draw-line', 'line-width', style.weight || 4);
+                map.setPaintProperty('draw-line', 'line-opacity', style.opacity || 0.8);
+                
+                if (style.dashArray && style.dashArray !== 'none') {
+                    var parts = style.dashArray.split(',').map(Number);
+                    map.setPaintProperty('draw-line', 'line-dasharray', parts);
+                } else {
+                    map.setPaintProperty('draw-line', 'line-dasharray', [1, 0]);
+                }
+            }
+        }
+        
+        // ==================== ÇİZİM ARAÇLARI ====================
+        
+        document.getElementById('btn-draw-line').addEventListener('click', function() {
+            toggleDrawMode('line', this);
+        });
+        document.getElementById('btn-measure').addEventListener('click', function() {
+            toggleDrawMode('measure', this);
+        });
+        document.getElementById('btn-anno-arrow').addEventListener('click', function() { toggleDrawMode('arrow', this); });
+        document.getElementById('btn-anno-triangle').addEventListener('click', function() { toggleDrawMode('triangle', this); });
+        document.getElementById('btn-anno-rect').addEventListener('click', function() { toggleDrawMode('rect', this); });
+        document.getElementById('btn-anno-ellipse').addEventListener('click', function() { toggleDrawMode('ellipse', this); });
+        document.getElementById('btn-anno-bubble').addEventListener('click', function() { toggleDrawMode('bubble', this); });
+        document.getElementById('btn-clear-draw').addEventListener('click', clearAllDrawings);
+        document.getElementById('btn-fit-all').addEventListener('click', function() {
+            if (allPoints.length > 0) fitToPoints(allPoints, true);
+        });
+        
+        function toggleDrawMode(mode, btn) {
+            if (drawMode === mode) {
+                cancelDraw();
+                btn.classList.remove('active');
+                map.getCanvas().style.cursor = '';
+                return;
+            }
+            
+            cancelDraw();
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+            
+            drawMode = mode;
+            drawPoints = [];
+            btn.classList.add('active');
+            map.getCanvas().style.cursor = 'crosshair';
+            
+            var msgs = {
+                line: 'Çizgi: haritaya tıkla, Enter ile bitir, Esc iptal',
+                measure: 'Cetvel: haritaya tıkla, Enter ile bitir, Esc iptal',
+                arrow: 'Ok: kuyruk noktasına tıkla, sonra ok ucuna tıkla (Esc iptal)',
+                triangle: 'Üçgen: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
+                rect: 'Dikdörtgen: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
+                ellipse: 'Elips: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
+                bubble: 'Balon: bir köşeye tıkla, sonra karşı köşeye tıkla — metin sorulur (Esc iptal)'
+            };
+            document.getElementById('overlay-info').textContent = msgs[mode] || 'Çizim modu';
+        }
+        
+        function addDrawPoint(lngLat) {
+            drawPoints.push(lngLat);
+            if (drawPoints.length >= 2) renderDrawPreview();
+        }
+        
+        function renderDrawPreview() {
+            var coords = drawPoints.map(function(p) { return [p.lng, p.lat]; });
+            var geojson = {
+                type: 'Feature',
+                geometry: { type: 'LineString', coordinates: coords }
+            };
+            
+            window._lastDrawGeojson = geojson; // stil geçişinde geri yükleme için
+            if (!map.getSource('draw-line')) {
+                map.addSource('draw-line', { type: 'geojson', data: geojson });
+                map.addLayer({
+                    id: 'draw-line',
+                    type: 'line',
+                    source: 'draw-line',
+                    layout: { 'line-cap': 'round', 'line-join': 'round' },
+                    paint: {
+                        'line-color': currentStyle.color || '#FF3300',
+                        'line-width': currentStyle.weight || 4,
+                        'line-opacity': currentStyle.opacity || 0.8
+                    }
+                });
+            } else {
+                map.getSource('draw-line').setData(geojson);
+            }
+            
+            if (drawMode === 'measure') updateMeasureLabels();
+        }
+        
+        function finishDraw() {
+            if (drawPoints.length < 2) { cancelDraw(); return; }
+            renderDrawPreview();
+            
+            if (currentStyle.dashArray && currentStyle.dashArray !== 'none') {
+                var parts = currentStyle.dashArray.split(',').map(Number);
+                map.setPaintProperty('draw-line', 'line-dasharray', parts);
+            }
+            
+            var coords = drawPoints.map(function(p) { return [p.lng, p.lat]; });
+            var totalDist = calculateTotalDistance(coords);
+            
+            notifyCSharp('draw_complete', {
+                mode: drawMode,
+                points: coords,
+                distanceKm: totalDist
+            });
+            
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+            map.getCanvas().style.cursor = '';
+            drawMode = null;
+            
+            document.getElementById('overlay-info').textContent = 
+                'Çizim tamamlandı. Toplam: ' + totalDist.toFixed(2) + ' km';
+        }
+        
+        function cancelDraw() {
+            drawMode = null;
+            drawPoints = [];
+            annoDraft = null;         // yarım kalan şekil taslağını iptal et
+            clearMeasureLabels();
+            if (map) {
+                renderAnnotations();  // önizlemeyi temizle
+                map.getCanvas().style.cursor = '';
+            }
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+        }
+
+        function clearAllDrawings() {
+            cancelDraw();
+            window._lastDrawGeojson = null;
+            clearViewshed();          // kapsama analizini de temizle
+            annotations = [];         // tüm şekil ek açıklamalarını sil
+            ['draw-line'].forEach(function(id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+            });
+            ['draw-line'].forEach(function(id) {
+                if (map.getSource(id)) map.removeSource(id);
+            });
+            renderAnnotations();
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+            map.getCanvas().style.cursor = '';
+
+            document.getElementById('overlay-info').textContent =
+                allPoints.length + ' pin aktif';
+        }
+
+        // ==================== ŞEKİL EK AÇIKLAMALARI (ok / üçgen / dikdörtgen / elips / balon) ====================
+
+        var SHAPE_MODES = ['arrow', 'triangle', 'rect', 'ellipse', 'bubble'];
+        function isShapeMode(m) { return SHAPE_MODES.indexOf(m) >= 0; }
+
+        // İki-tıklı akış: 1. tıklama başlangıç köşesini/kuyruğu kurar, 2. tıklama şekli tamamlar
+        function handleShapeClick(lngLat) {
+            var pt = { lng: lngLat.lng, lat: lngLat.lat };
+            if (!annoDraft || !annoDraft.a) {
+                annoDraft = { type: drawMode, color: currentStyle.color || '#C0463C',
+                    weight: currentStyle.weight || 3, a: pt, b: pt, text: '' };
+                annoDraft._geo = annoBuildGeometry(annoDraft.type, annoDraft.a, annoDraft.b, '');
+                renderAnnotations();
+                return;
+            }
+            annoDraft.b = pt;
+            if (annoDraft.type === 'bubble') {
+                var txt = window.prompt('Balon metni:', '');
+                annoDraft.text = (txt === null) ? '' : txt;
+            }
+            annoDraft._geo = annoBuildGeometry(annoDraft.type, annoDraft.a, annoDraft.b, annoDraft.text);
+            annotations.push(annoDraft);
+            annoDraft = null;
+            renderAnnotations();
+
+            // aracı kapat (tekrar çizmek için butona yeniden basılır)
+            drawMode = null;
+            document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
+            map.getCanvas().style.cursor = '';
+            document.getElementById('overlay-info').textContent = 'Şekil eklendi (' + annotations.length + ' ek açıklama)';
+        }
+
+        // Geometriyi enlem-kosinüs düzeltmeli düzlemsel yaklaşımla kur (şekiller yerel/küçük)
+        function annoBuildGeometry(type, a, b, text) {
+            var refLat = a.lat;
+            var kx = Math.cos(refLat * Math.PI / 180) || 1e-6;
+            function toLL(x, y) { return [x / kx, y]; }
+            var ax = a.lng * kx, ay = a.lat, bx = b.lng * kx, by = b.lat;
+            var polygons = [], lines = [], txt = null;
+
+            if (type === 'arrow') {
+                var dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9;
+                var ux = dx / L, uy = dy / L, px = -uy, py = ux;
+                var hlen = Math.min(L * 0.30, 0.0012), hw = hlen * 0.6;
+                var basx = bx - ux * hlen, basy = by - uy * hlen;
+                lines.push([toLL(ax, ay), toLL(basx, basy)]);
+                polygons.push({ solid: true, ring: [toLL(bx, by),
+                    toLL(basx + px * hw, basy + py * hw), toLL(basx - px * hw, basy - py * hw), toLL(bx, by)] });
+            } else if (type === 'triangle') {
+                var mnx = Math.min(ax, bx), mxx = Math.max(ax, bx), mny = Math.min(ay, by), mxy = Math.max(ay, by);
+                var ring = [toLL((mnx + mxx) / 2, mxy), toLL(mnx, mny), toLL(mxx, mny), toLL((mnx + mxx) / 2, mxy)];
+                polygons.push({ solid: false, ring: ring });
+            } else if (type === 'rect') {
+                var r1 = [toLL(ax, ay), toLL(bx, ay), toLL(bx, by), toLL(ax, by), toLL(ax, ay)];
+                polygons.push({ solid: false, ring: r1 });
+            } else if (type === 'ellipse') {
+                var cx = (ax + bx) / 2, cy = (ay + by) / 2, rx = Math.abs(ax - bx) / 2, ry = Math.abs(ay - by) / 2;
+                var ering = [];
+                for (var t = 0; t <= 48; t++) {
+                    var ang = t / 48 * Math.PI * 2;
+                    ering.push(toLL(cx + rx * Math.cos(ang), cy + ry * Math.sin(ang)));
+                }
+                polygons.push({ solid: false, ring: ering });
+            } else if (type === 'bubble') {
+                var qnx = Math.min(ax, bx), qxx = Math.max(ax, bx), qny = Math.min(ay, by), qxy = Math.max(ay, by);
+                var w = qxx - qnx, h = qxy - qny;
+                var body = [toLL(qnx, qny), toLL(qxx, qny), toLL(qxx, qxy), toLL(qnx, qxy), toLL(qnx, qny)];
+                polygons.push({ solid: false, ring: body });
+                // kuyruk: gövdenin alt kenarından aşağı-sola uzanan üçgen
+                var tail = [toLL(qnx + w * 0.18, qny), toLL(qnx + w * 0.38, qny),
+                            toLL(qnx + w * 0.10, qny - h * 0.5), toLL(qnx + w * 0.18, qny)];
+                polygons.push({ solid: false, ring: tail });
+                txt = { pos: [ (qnx + qxx) / 2 / kx, (qny + qxy) / 2 ], label: text || '' };
+            }
+            return { polygons: polygons, lines: lines, text: txt };
+        }
+
+        function annoSetData(srcId, feats) {
+            if (map.getSource(srcId)) { map.getSource(srcId).setData({ type: 'FeatureCollection', features: feats }); return false; }
+            map.addSource(srcId, { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
+            return true;
+        }
+
+        function renderAnnotations() {
+            if (!map || !map.isStyleLoaded()) { return; }
+            var all = annotations.slice();
+            if (annoDraft && annoDraft._geo) all = all.concat([annoDraft]);
+
+            var fillFeats = [], lineFeats = [], textFeats = [];
+            all.forEach(function(an) {
+                var g = an._geo; if (!g) return;
+                g.polygons.forEach(function(pg) {
+                    fillFeats.push({ type: 'Feature', properties: { color: an.color, solid: pg.solid ? 1 : 0 },
+                        geometry: { type: 'Polygon', coordinates: [pg.ring] } });
+                    lineFeats.push({ type: 'Feature', properties: { color: an.color, w: an.weight || 3 },
+                        geometry: { type: 'LineString', coordinates: pg.ring } });
+                });
+                g.lines.forEach(function(ln) {
+                    lineFeats.push({ type: 'Feature', properties: { color: an.color, w: an.weight || 3 },
+                        geometry: { type: 'LineString', coordinates: ln } });
+                });
+                if (g.text && g.text.label) textFeats.push({ type: 'Feature',
+                    properties: { color: an.color, label: g.text.label },
+                    geometry: { type: 'Point', coordinates: g.text.pos } });
+            });
+
+            var freshFill = annoSetData('anno-fill', fillFeats);
+            var freshLine = annoSetData('anno-line', lineFeats);
+            var freshText = annoSetData('anno-text', textFeats);
+
+            if (freshFill && !map.getLayer('anno-fill')) {
+                map.addLayer({ id: 'anno-fill', type: 'fill', source: 'anno-fill',
+                    paint: { 'fill-color': ['get', 'color'],
+                        'fill-opacity': ['case', ['==', ['get', 'solid'], 1], 0.92, 0.18] } });
+            }
+            if (freshLine && !map.getLayer('anno-line')) {
+                map.addLayer({ id: 'anno-line', type: 'line', source: 'anno-line',
+                    layout: { 'line-cap': 'round', 'line-join': 'round' },
+                    paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-opacity': 0.95 } });
+            }
+            if (freshText && !map.getLayer('anno-text')) {
+                map.addLayer({ id: 'anno-text', type: 'symbol', source: 'anno-text',
+                    layout: withFont({ 'text-field': ['get', 'label'], 'text-size': 13,
+                        'text-max-width': 8, 'text-allow-overlap': true }),
+                    paint: { 'text-color': '#1a1a1a', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+            }
+        }
+        
+        // ==================== CETVEL ====================
+        
+        function calculateTotalDistance(coords) {
+            if (coords.length < 2) return 0;
+            try {
+                var line = turf.lineString(coords);
+                return turf.length(line, { units: 'kilometers' });
+            } catch(e) {
+                var total = 0;
+                for (var i = 1; i < coords.length; i++) {
+                    total += haversine(coords[i-1][1], coords[i-1][0], coords[i][1], coords[i][0]);
+                }
+                return total;
+            }
+        }
+        
+        function haversine(lat1, lng1, lat2, lng2) {
+            var R = 6371;
+            var dLat = (lat2 - lat1) * Math.PI / 180;
+            var dLng = (lng2 - lng1) * Math.PI / 180;
+            var a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                    Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) *
+                    Math.sin(dLng/2) * Math.sin(dLng/2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        }
+        
+        function updateMeasureLabels() {
+            clearMeasureLabels();
+            
+            for (var i = 1; i < drawPoints.length; i++) {
+                var midLng = (drawPoints[i-1].lng + drawPoints[i].lng) / 2;
+                var midLat = (drawPoints[i-1].lat + drawPoints[i].lat) / 2;
+                var dist = haversine(
+                    drawPoints[i-1].lat, drawPoints[i-1].lng,
+                    drawPoints[i].lat, drawPoints[i].lng
+                );
+                
+                var el = document.createElement('div');
+                el.className = 'measure-popup';
+                el.textContent = dist < 1 ? (dist * 1000).toFixed(0) + ' m' : dist.toFixed(2) + ' km';
+                
+                var marker = new maplibregl.Marker({ element: el })
+                    .setLngLat([midLng, midLat]).addTo(map);
+                measureMarkers.push(marker);
+            }
+            
+            if (drawPoints.length >= 2) {
+                var coords = drawPoints.map(function(p) { return [p.lng, p.lat]; });
+                var total = calculateTotalDistance(coords);
+                var lastP = drawPoints[drawPoints.length - 1];
+                
+                var el = document.createElement('div');
+                el.className = 'measure-popup';
+                el.style.background = 'rgba(0,102,255,0.9)';
+                el.textContent = 'Toplam: ' + (total < 1 ? (total * 1000).toFixed(0) + ' m' : total.toFixed(2) + ' km');
+                
+                var marker = new maplibregl.Marker({ element: el })
+                    .setLngLat([lastP.lng + 0.001, lastP.lat + 0.001]).addTo(map);
+                measureMarkers.push(marker);
+            }
+        }
+        
+        function clearMeasureLabels() {
+            measureMarkers.forEach(function(m) { m.remove(); });
+            measureMarkers = [];
+        }
+        
+        // ==================== C# İLETİŞİM ====================
+        
+        function notifyCSharp(type, data) {
+            data.type = type;
+            try {
+                if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage(JSON.stringify(data));
+                }
+            } catch(e) {}
+        }
+        
+        // ==================== BAŞLAT ====================
+        
+        window.addEventListener('DOMContentLoaded', function() {
+            try {
+                initMap();
+            } catch(e) {
+                document.getElementById('overlay-info').textContent = 
+                    'BASLATMA HATASI: ' + e.message;
+            }
+        });
+    </script>
+</body>
+</html>
