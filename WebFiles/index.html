@@ -1912,16 +1912,8 @@
             sectorFeatures.forEach(function(s) {
                 var clipped = !!(s.rings && s.rings.length);
 
-                // Gölge (arazinin engellediği kısım) — önce çizilir, altta kalır.
-                // Görülebilir alandan RENK olarak da ayrışsın diye belirgin kırmızı.
-                if (clipped && s.blockedRings) {
-                    for (var b = 0; b < s.blockedRings.length; b++)
-                        feats.push({ type: 'Feature',
-                            properties: { color: '#c0392b', mode: 'blocked', op: 0.34, w: 0 },
-                            geometry: { type: 'Polygon', coordinates: [s.blockedRings[b]] } });
-                }
-
-                // Görülebilir kısım (kırpılmışsa çok parçalı, değilse tek koni)
+                // Yalnız GÖRÜLEBİLİR kısım çizilir; görülemeyen yer boş bırakılır
+                // (gölge boyaması kafa karıştırıyordu).
                 var polys = clipped ? s.rings : [s.ring];
                 var props = { color: s.color, mode: s.mode,
                     op: s.mode === 'measured' ? 0.42 : (s.mode === 'candidate' ? 0.26 : 0.20),
