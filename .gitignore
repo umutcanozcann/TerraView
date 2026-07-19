@@ -1,0 +1,22 @@
+# Derleme çıktıları
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# WebView2 çalışma verisi (önbellek/çerez, yeniden üretilir)
+WebView2Data/
+WebView2Data_*/
+WebView2Data.*_old_*/
+
+# Geçici Office dosyaları
+~$*
+
+# Veri dosyaları (adli/kişisel veri — depoya girmemeli)
+*.kmz
+*.kml
+*.xlsx
+*.db
