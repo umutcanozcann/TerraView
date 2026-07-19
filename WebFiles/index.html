@@ -1852,24 +1852,30 @@
             var list = points, capped = false;
             if (list.length > SECTOR_AUTO_CAP) { list = list.slice(0, SECTOR_AUTO_CAP); capped = true; }
 
-            var seen = {};   // aynı kule+azimut bir kez çizilsin
+            // Otomatik modda VARSAYILAN: yalnız ölçülmüş azimutlar.
+            // Aday yelpazeleri (5-9 yön) ve "yön bilinmiyor" daireleri birleşince
+            // haritayı kaplayıp tek kulenin gerçek görüşünü okunmaz hale getiriyordu.
+            var seen = {}, skipped = 0;
             for (var i = 0; i < list.length; i++) {
                 var p = list[i];
                 var la = (p.origLat !== undefined) ? p.origLat : p.lat;
                 var lo = (p.origLng !== undefined) ? p.origLng : p.lng;
                 if (typeof la !== 'number' || typeof lo !== 'number') continue;
-                var key = la.toFixed(5) + ',' + lo.toFixed(5) + '|' + p.az;
+                var az = (typeof p.az === 'number') ? p.az : -1;
+                if (az < 0 && !window._autoSectorsAll) { skipped++; continue; }
+                var key = la.toFixed(5) + ',' + lo.toFixed(5) + '|' + az;
                 if (seen[key]) continue;
                 seen[key] = 1;
-                addSectorForPoint(la, lo, (typeof p.az === 'number') ? p.az : -1,
-                    p.cand, p.layerColor || '#C0463C', '');
+                addSectorForPoint(la, lo, az, p.cand, p.layerColor || '#C0463C', '');
             }
+            window._autoSectorsSkipped = skipped;
             if (SECTOR_TERRAIN) applyTerrainToSectors(); else renderSectors();
-            if (capped) {
-                document.getElementById('overlay-info').textContent =
-                    'Sektör: çok fazla pin (' + points.length + ') — ilk ' + SECTOR_AUTO_CAP +
-                    ' gösteriliyor. Zaman filtresini daraltın.';
-            }
+
+            var info = 'Sektör: ' + sectorFeatures.length + ' ölçülmüş koni';
+            if (skipped > 0) info += ' · ' + skipped + ' kayıt azimutsuz (çizilmedi)';
+            if (capped) info += ' · çok fazla pin (' + points.length + '), ilk ' +
+                SECTOR_AUTO_CAP + ' — zaman filtresini daraltın';
+            document.getElementById('overlay-info').textContent = info;
         }
 
         function setSectorRadius(m) {
@@ -1906,18 +1912,19 @@
             sectorFeatures.forEach(function(s) {
                 var clipped = !!(s.rings && s.rings.length);
 
-                // Gölge (arazinin engellediği kısım) — önce çizilir, altta kalır
+                // Gölge (arazinin engellediği kısım) — önce çizilir, altta kalır.
+                // Görülebilir alandan RENK olarak da ayrışsın diye belirgin kırmızı.
                 if (clipped && s.blockedRings) {
                     for (var b = 0; b < s.blockedRings.length; b++)
                         feats.push({ type: 'Feature',
-                            properties: { color: '#8a1f1f', mode: 'blocked', op: 0.16, w: 0 },
+                            properties: { color: '#c0392b', mode: 'blocked', op: 0.34, w: 0 },
                             geometry: { type: 'Polygon', coordinates: [s.blockedRings[b]] } });
                 }
 
                 // Görülebilir kısım (kırpılmışsa çok parçalı, değilse tek koni)
                 var polys = clipped ? s.rings : [s.ring];
                 var props = { color: s.color, mode: s.mode,
-                    op: s.mode === 'measured' ? 0.30 : (s.mode === 'candidate' ? 0.13 : 0.10),
+                    op: s.mode === 'measured' ? 0.42 : (s.mode === 'candidate' ? 0.26 : 0.20),
                     w: clipped ? 0 : (s.mode === 'measured' ? 1.8 : 1.0) };
                 for (var i = 0; i < polys.length; i++)
                     feats.push({ type: 'Feature', properties: props,
