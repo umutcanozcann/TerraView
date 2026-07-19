@@ -45,6 +45,7 @@ namespace MapsApp
         private Label lblExaggeration;
         private CheckBox chkSunlight;
         private CheckBox chkAutoSectors;
+        private CheckBox chkSectorsAll;
         private TrackBar sectorRadiusSlider;
         private Label lblSectorRadius;
         private CheckBox chkSectorTerrain;
@@ -429,6 +430,17 @@ namespace MapsApp
             };
             sy += 24;
 
+            // Azimutu kayıtlı olmayan hücreler varsayılan olarak çizilmez (harita kapanmasın).
+            // Bu kutu, onları da aday koni/daire olarak göstermeyi açar.
+            chkSectorsAll = new CheckBox();
+            chkSectorsAll.Text = "Azimutsuzları da çiz (aday yönler)";
+            chkSectorsAll.Location = new Point(24, sy);
+            chkSectorsAll.Size = new Size(fullWidth - 39, 22);
+            chkSectorsAll.Checked = false;
+            chkSectorsAll.CheckedChanged += (s, e) =>
+                SendJs("toggle_sectors_all", new { enabled = chkSectorsAll.Checked });
+            sy += 24;
+
             lblSectorRadius = new Label();
             lblSectorRadius.Text = "Sektör menzili: 2.0 km";
             lblSectorRadius.Location = new Point(10, sy + 4);
@@ -583,6 +595,7 @@ namespace MapsApp
             grpStyle.Controls.Add(exaggerationSlider);
             grpStyle.Controls.Add(chkSunlight);
             grpStyle.Controls.Add(chkAutoSectors);
+            grpStyle.Controls.Add(chkSectorsAll);
             grpStyle.Controls.Add(lblSectorRadius);
             grpStyle.Controls.Add(sectorRadiusSlider);
             grpStyle.Controls.Add(chkSectorTerrain);
