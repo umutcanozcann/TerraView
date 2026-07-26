@@ -1471,6 +1471,19 @@ namespace MapsApp
                 {
                     lblStatus.Text = string.Format("Çizim: {0:F2} km", (double)data.distanceKm);
                 }
+                else if (data.type == "copy_text")
+                {
+                    try
+                    {
+                        string txt = (string)data.text;
+                        if (!string.IsNullOrEmpty(txt))
+                        {
+                            Clipboard.SetText(txt);
+                            lblStatus.Text = "Panoya kopyalandı: " + txt;
+                        }
+                    }
+                    catch (Exception cx) { lblStatus.Text = "Kopyalama hatası: " + cx.Message; }
+                }
             }
             catch { }
         }
