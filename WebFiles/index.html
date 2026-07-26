@@ -2094,6 +2094,7 @@
                 label: label || ('Olay Yeri ' + crimeSeq), num: crimeSeq,
                 radiusM: 200, obsH: 1.7 });
             renderCrimeScenes();
+            fetchCrimeElev(crimeScenes.length - 1);   // zemin kotunu şimdiden getir
             drawMode = null;
             document.querySelectorAll('.tool-btn').forEach(function (b) { b.classList.remove('active'); });
             map.getCanvas().style.cursor = '';
@@ -2149,6 +2150,7 @@
                     new maplibregl.Popup({ maxWidth: '300px' })
                         .setLngLat(crimeScenes[idx] ? [crimeScenes[idx].lng, crimeScenes[idx].lat] : e.lngLat)
                         .setHTML(crimePopupHTML(idx)).addTo(map);
+                    fetchCrimeElev(idx);   // zemin kotunu DEM'den getir, popup'ı güncelle
                 });
                 map.on('mouseenter', 'cs-marker', function () { map.getCanvas().style.cursor = 'pointer'; });
                 map.on('mouseleave', 'cs-marker', function () { if (!drawMode) map.getCanvas().style.cursor = ''; });
@@ -2159,12 +2161,16 @@
             var c = crimeScenes[idx];
             if (!c) return '';
             var co = c.lat.toFixed(6) + ', ' + c.lng.toFixed(6);
+            var ground = (typeof c.groundElev === 'number')
+                ? c.groundElev.toFixed(0) + ' m' : 'hesaplanıyor...';
             return '<div style="font-family:Segoe UI,sans-serif;font-size:12px">' +
                 '<b>' + escapeHTML(c.label) + '</b> (Olay Yeri ' + c.num + ')<br>' +
                 'Koordinat: ' + co + ' ' +
                 '<button style="cursor:pointer" onclick="copyCrimeCoord(' + idx + ')">Kopyala</button>' +
                 '<div style="margin-top:6px;border-top:1px solid #ddd;padding-top:6px">' +
-                'Kot (gözlem yük.) <input id="cs-h" type="number" value="' + c.obsH +
+                'Zemin kotu (DEM): <b id="cs-ground">' + ground + '</b>' +
+                ' <button style="cursor:pointer" onclick="copyCrimeElev(' + idx + ')">Kopyala</button><br>' +
+                'Gözlem yük. (zeminden) <input id="cs-h" type="number" value="' + c.obsH +
                 '" min="0" max="200" step="0.5" style="width:52px"> m<br>' +
                 'Yarıçap <input id="cs-r" type="number" value="' + c.radiusM +
                 '" min="100" max="20000" step="100" style="width:64px"> m' +
@@ -2172,6 +2178,29 @@
                 '<button style="cursor:pointer" onclick="runCrimeViewshed(' + idx + ')">&#128065; Görüş analizi</button> ' +
                 '<button style="cursor:pointer;color:#b3261e" onclick="deleteCrimeScene(' + idx + ')">Sil</button>' +
                 '</div></div></div>';
+        }
+
+        // Noktanın zemin kotunu DEM'den (internetten) çek ve popup'ta göster
+        function fetchCrimeElev(idx) {
+            var c = crimeScenes[idx]; if (!c) return;
+            if (typeof c.groundElev === 'number') return;   // zaten var
+            var z = 13, p = demMercPx(z, c.lat, c.lng);
+            loadDemTile(z, Math.floor(p[0] / 256), Math.floor(p[1] / 256)).then(function () {
+                var h = demElev(z, c.lat, c.lng);
+                if (h !== null) {
+                    c.groundElev = h;
+                    var el = document.getElementById('cs-ground');
+                    if (el) el.textContent = h.toFixed(0) + ' m';
+                }
+            });
+        }
+
+        function copyCrimeElev(idx) {
+            var c = crimeScenes[idx];
+            if (!c || typeof c.groundElev !== 'number') return;
+            notifyCSharp('copy_text', { text: c.groundElev.toFixed(0) + ' m' });
+            document.getElementById('overlay-info').textContent =
+                'Zemin kotu panoya kopyalandı: ' + c.groundElev.toFixed(0) + ' m';
         }
 
         function copyCrimeCoord(idx) {
@@ -2203,9 +2232,10 @@
                 try {
                     runViewshed(c.lat, c.lng, c.obsH, 1.5, R, z);
                     // etiketi olay yerine özel yap
+                    var gk = (typeof c.groundElev === 'number') ? c.groundElev.toFixed(0) + ' m zemin + ' : '';
                     var el = document.getElementById('overlay-info');
                     el.textContent = 'Olay Yeri ' + c.num + ' görüş: yeşil = burayı GÖREBİLEN yerler · ' +
-                        'pembe = tepe arkası (göremez) · kot ' + c.obsH + ' m · yarıçap ' + (R / 1000) + ' km';
+                        'pembe = tepe arkası (göremez) · ' + gk + c.obsH + ' m gözlem · yarıçap ' + (R / 1000) + ' km';
                 } catch (e) {
                     document.getElementById('overlay-info').textContent = 'Görüş analizi hatası: ' + e.message;
                 }
