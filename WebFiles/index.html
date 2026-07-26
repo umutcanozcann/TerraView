@@ -84,6 +84,9 @@
             <button class="tool-btn" id="btn-measure" title="Cetvel (mesafe ölç)">
                 <span class="icon">&#128207;</span>
             </button>
+            <button class="tool-btn" id="btn-crime" title="Olay yeri işaretle (numaralı, etiketli, görüş analizli)">
+                <span class="icon">&#9873;</span>
+            </button>
             <button class="tool-btn" id="btn-los" title="Görüş profili: kule ve hedefe tıkla — arazi engelini kanıtlar">
                 <span class="icon">&#128207;&#8599;</span>
             </button>
@@ -286,6 +289,8 @@
                 map.on('click', function(e) {
                     if (drawMode === 'los') {
                         losClick(e.lngLat);
+                    } else if (drawMode === 'crime') {
+                        crimeClick(e.lngLat);
                     } else if (isShapeMode(drawMode)) {
                         handleShapeClick(e.lngLat);
                     } else if (drawMode && drawMode !== 'idle') {
@@ -841,6 +846,7 @@
             if (window._satBuildingsOn) addSatBuildings(); // 3D binalar stil geçişinde korunur
             if (window._lastViewshed) addViewshedOverlay(window._lastViewshed); // kapsama korunur
             renderSectors();     // sektör konileri stil geçişinde korunur
+            renderCrimeScenes(); // olay yeri işaretleri stil geçişinde korunur
             renderAnnotations(); // şekil ek açıklamaları stil geçişinde de korunur
             if (window._lastRouteData) drawRoute(window._lastRouteData);
             if (window._lastDrawGeojson) {
@@ -2072,6 +2078,140 @@
             });
         }
 
+        // ==================== OLAY YERİ (SUÇ MAHALLİ) ====================
+        // Numaralı, etiketli, kalıcı işaretler. Her biri için: yarıçap çemberi +
+        // koordinat (kopyalanabilir) + noktanın KOTUNA göre görüş analizi (yeşil = orayı
+        // görebilen yerler, pembe = tepe arkasında kalıp göremeyenler).
+
+        var crimeScenes = [];   // {lat,lng,label,num,radiusM,obsH}
+        var crimeSeq = 0;
+
+        function crimeClick(lngLat) {
+            var label = window.prompt('Olay yeri adı / notu:', 'Olay Yeri ' + (crimeSeq + 1));
+            if (label === null) return;
+            crimeSeq++;
+            crimeScenes.push({ lat: lngLat.lat, lng: lngLat.lng,
+                label: label || ('Olay Yeri ' + crimeSeq), num: crimeSeq,
+                radiusM: 200, obsH: 1.7 });
+            renderCrimeScenes();
+            drawMode = null;
+            document.querySelectorAll('.tool-btn').forEach(function (b) { b.classList.remove('active'); });
+            map.getCanvas().style.cursor = '';
+            document.getElementById('overlay-info').textContent =
+                'Olay yeri eklendi (' + crimeScenes.length + '). Üstüne tıklayıp görüş analizi yapabilirsiniz.';
+        }
+
+        function clearCrimeScenes() {
+            crimeScenes = [];
+            renderCrimeScenes();
+        }
+
+        function renderCrimeScenes() {
+            ['cs-radius', 'cs-marker', 'cs-num', 'cs-label'].forEach(function (id) {
+                if (map.getLayer(id)) map.removeLayer(id);
+            });
+            ['cs-radius-src', 'cs-src'].forEach(function (id) {
+                if (map.getSource(id)) map.removeSource(id);
+            });
+            if (!crimeScenes.length) return;
+
+            var radFeats = [], ptFeats = [];
+            crimeScenes.forEach(function (c, i) {
+                radFeats.push({ type: 'Feature', properties: {},
+                    geometry: { type: 'LineString', coordinates: circleRing(c.lat, c.lng, c.radiusM) } });
+                ptFeats.push({ type: 'Feature',
+                    properties: { idx: i, num: String(c.num), label: c.label },
+                    geometry: { type: 'Point', coordinates: [c.lng, c.lat] } });
+            });
+
+            map.addSource('cs-radius-src', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: radFeats } });
+            map.addLayer({ id: 'cs-radius', type: 'line', source: 'cs-radius-src',
+                paint: { 'line-color': '#b3261e', 'line-width': 1.6, 'line-dasharray': [2, 2], 'line-opacity': 0.9 } });
+
+            map.addSource('cs-src', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: ptFeats } });
+            map.addLayer({ id: 'cs-marker', type: 'circle', source: 'cs-src',
+                paint: { 'circle-radius': 11, 'circle-color': '#b3261e',
+                    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } });
+            map.addLayer({ id: 'cs-num', type: 'symbol', source: 'cs-src',
+                layout: withFont({ 'text-field': ['get', 'num'], 'text-size': 13, 'text-allow-overlap': true }),
+                paint: { 'text-color': '#ffffff' } });
+            map.addLayer({ id: 'cs-label', type: 'symbol', source: 'cs-src',
+                layout: withFont({ 'text-field': ['get', 'label'], 'text-size': 12,
+                    'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-allow-overlap': true }),
+                paint: { 'text-color': '#7a1a12', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
+
+            if (!window._csEventsAdded) {
+                window._csEventsAdded = true;
+                map.on('click', 'cs-marker', function (e) {
+                    var idx = e.features[0].properties.idx;
+                    new maplibregl.Popup({ maxWidth: '300px' })
+                        .setLngLat(crimeScenes[idx] ? [crimeScenes[idx].lng, crimeScenes[idx].lat] : e.lngLat)
+                        .setHTML(crimePopupHTML(idx)).addTo(map);
+                });
+                map.on('mouseenter', 'cs-marker', function () { map.getCanvas().style.cursor = 'pointer'; });
+                map.on('mouseleave', 'cs-marker', function () { if (!drawMode) map.getCanvas().style.cursor = ''; });
+            }
+        }
+
+        function crimePopupHTML(idx) {
+            var c = crimeScenes[idx];
+            if (!c) return '';
+            var co = c.lat.toFixed(6) + ', ' + c.lng.toFixed(6);
+            return '<div style="font-family:Segoe UI,sans-serif;font-size:12px">' +
+                '<b>' + escapeHTML(c.label) + '</b> (Olay Yeri ' + c.num + ')<br>' +
+                'Koordinat: ' + co + ' ' +
+                '<button style="cursor:pointer" onclick="copyCrimeCoord(' + idx + ')">Kopyala</button>' +
+                '<div style="margin-top:6px;border-top:1px solid #ddd;padding-top:6px">' +
+                'Kot (gözlem yük.) <input id="cs-h" type="number" value="' + c.obsH +
+                '" min="0" max="200" step="0.5" style="width:52px"> m<br>' +
+                'Yarıçap <input id="cs-r" type="number" value="' + c.radiusM +
+                '" min="100" max="20000" step="100" style="width:64px"> m' +
+                '<div style="margin-top:6px">' +
+                '<button style="cursor:pointer" onclick="runCrimeViewshed(' + idx + ')">&#128065; Görüş analizi</button> ' +
+                '<button style="cursor:pointer;color:#b3261e" onclick="deleteCrimeScene(' + idx + ')">Sil</button>' +
+                '</div></div></div>';
+        }
+
+        function copyCrimeCoord(idx) {
+            var c = crimeScenes[idx]; if (!c) return;
+            notifyCSharp('copy_text', { text: c.lat.toFixed(6) + ', ' + c.lng.toFixed(6) });
+            document.getElementById('overlay-info').textContent = 'Koordinat panoya kopyalandı: ' +
+                c.lat.toFixed(6) + ', ' + c.lng.toFixed(6);
+        }
+
+        function deleteCrimeScene(idx) {
+            if (idx < 0 || idx >= crimeScenes.length) return;
+            crimeScenes.splice(idx, 1);
+            renderCrimeScenes();
+        }
+
+        // Olay yerinin görüş analizi: noktanın kotundan (obsH) çevrede orayı görebilen
+        // (yeşil) / göremeyen (pembe) yerleri boyar. Viewshed motoru yeniden kullanılır.
+        function runCrimeViewshed(idx) {
+            var c = crimeScenes[idx]; if (!c) return;
+            var h = parseFloat((document.getElementById('cs-h') || {}).value);
+            var r = parseFloat((document.getElementById('cs-r') || {}).value);
+            if (!isNaN(h)) c.obsH = h;
+            if (!isNaN(r)) c.radiusM = Math.max(100, Math.min(20000, r));
+            renderCrimeScenes();
+
+            var R = c.radiusM, z = R <= 3000 ? 13 : (R <= 7000 ? 12 : (R <= 14000 ? 11 : 10));
+            document.getElementById('overlay-info').textContent = 'Olay yeri görüş analizi: yükseklik verisi yükleniyor...';
+            ensureDemFor(c.lat, c.lng, R, z).then(function () {
+                try {
+                    runViewshed(c.lat, c.lng, c.obsH, 1.5, R, z);
+                    // etiketi olay yerine özel yap
+                    var el = document.getElementById('overlay-info');
+                    el.textContent = 'Olay Yeri ' + c.num + ' görüş: yeşil = burayı GÖREBİLEN yerler · ' +
+                        'pembe = tepe arkası (göremez) · kot ' + c.obsH + ' m · yarıçap ' + (R / 1000) + ' km';
+                } catch (e) {
+                    document.getElementById('overlay-info').textContent = 'Görüş analizi hatası: ' + e.message;
+                }
+            });
+        }
+
         // ==================== KAPSAMA (GÖRÜŞ ALANI / VIEWSHED) ANALİZİ ====================
         // Terrarium DEM karolarından yükseklik okunur; kule tepesinden 480 ışın taranır.
         // Bir noktadan önceki azami arazi açısı o noktanın açısından büyükse nokta
@@ -2467,6 +2607,7 @@
         document.getElementById('btn-measure').addEventListener('click', function() {
             toggleDrawMode('measure', this);
         });
+        document.getElementById('btn-crime').addEventListener('click', function() { toggleDrawMode('crime', this); });
         document.getElementById('btn-los').addEventListener('click', function() { toggleDrawMode('los', this); });
         document.getElementById('btn-anno-arrow').addEventListener('click', function() { toggleDrawMode('arrow', this); });
         document.getElementById('btn-anno-triangle').addEventListener('click', function() { toggleDrawMode('triangle', this); });
@@ -2502,7 +2643,8 @@
                 rect: 'Dikdörtgen: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
                 ellipse: 'Elips: bir köşeye tıkla, sonra karşı köşeye tıkla (Esc iptal)',
                 bubble: 'Balon: bir köşeye tıkla, sonra karşı köşeye tıkla — metin sorulur (Esc iptal)',
-                los: 'Görüş profili: önce KULEYE, sonra HEDEFE tıkla (Esc iptal)'
+                los: 'Görüş profili: önce KULEYE, sonra HEDEFE tıkla (Esc iptal)',
+                crime: 'Olay yeri: haritaya tıkla, ad/not sorulur (Esc iptal)'
             };
             document.getElementById('overlay-info').textContent = msgs[mode] || 'Çizim modu';
         }
@@ -2585,6 +2727,7 @@
             clearViewshed();          // kapsama analizini de temizle
             clearSectors();           // sektör konilerini temizle
             clearLos();               // görüş profilini temizle
+            clearCrimeScenes();       // olay yeri işaretlerini temizle
             annotations = [];         // tüm şekil ek açıklamalarını sil
             ['draw-line'].forEach(function(id) {
                 if (map.getLayer(id)) map.removeLayer(id);
