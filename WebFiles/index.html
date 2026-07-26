@@ -1718,15 +1718,8 @@
         function conePickZoom(R) { return R <= 3000 ? 13 : (R <= 7000 ? 12 : (R <= 14000 ? 11 : 10)); }
 
         function ensureDemFor(lat, lng, R, z) {
-            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
-            var dLat = R / 111320, dLng = R / (111320 * latCos);
-            var p1 = demMercPx(z, lat + dLat, lng - dLng);
-            var p2 = demMercPx(z, lat - dLat, lng + dLng);
-            var proms = [];
-            for (var tx = Math.floor(p1[0] / 256); tx <= Math.floor(p2[0] / 256); tx++)
-                for (var ty = Math.floor(p1[1] / 256); ty <= Math.floor(p2[1] / 256); ty++)
-                    proms.push(loadDemTile(z, tx, ty));
-            return Promise.all(proms);
+            // Ortak karo indirici (kenar paylı, sınır karolarını atlamaz)
+            return Promise.all(demTilesForArea(lat, lng, R, z));
         }
 
         function wedgeRing(lat, lng, b1, b2, d0, d1, latCos) {
@@ -2292,6 +2285,26 @@
             return (d[o] * 256 + d[o + 1] + d[o + 2] / 256) - 32768;
         }
 
+        // Bir merkez + yarıçap için gereken TÜM DEM karolarını indir.
+        // Kenar payı bırakılır; aksi halde sınırdaki karolar eksik kalıp analiz
+        // alanının bir kısmı "veri yok" sayılıyor ve düz çizgi hâlinde kesiliyordu.
+        function demTilesForArea(lat, lng, R, z) {
+            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+            var pad = R * 0.06 + 300;                     // güvenlik payı (m)
+            var dLat = (R + pad) / 111320, dLng = (R + pad) / (111320 * latCos);
+            var nw = demMercPx(z, lat + dLat, lng - dLng);   // kuzeybatı (küçük x, küçük y)
+            var se = demMercPx(z, lat - dLat, lng + dLng);   // güneydoğu (büyük x, büyük y)
+            var x0 = Math.floor(Math.min(nw[0], se[0]) / 256);
+            var x1 = Math.floor(Math.max(nw[0], se[0]) / 256);
+            var y0 = Math.floor(Math.min(nw[1], se[1]) / 256);
+            var y1 = Math.floor(Math.max(nw[1], se[1]) / 256);
+            var proms = [];
+            for (var tx = x0; tx <= x1; tx++)
+                for (var ty = y0; ty <= y1; ty++)
+                    proms.push(loadDemTile(z, tx, ty));
+            return proms;
+        }
+
         function clearViewshed() {
             ['viewshed-img', 'viewshed-center'].forEach(function(id) {
                 if (map.getLayer(id)) map.removeLayer(id);
@@ -2319,14 +2332,7 @@
             var z = R <= 3000 ? 13 : (R <= 7000 ? 12 : (R <= 14000 ? 11 : 10));
 
             document.getElementById('overlay-info').textContent = 'Kapsama: yükseklik verisi yükleniyor...';
-            var latCos = Math.max(0.2, Math.cos(lat * Math.PI / 180));
-            var dLat = R / 111320, dLng = R / (111320 * latCos);
-            var p1 = demMercPx(z, lat + dLat, lng - dLng);
-            var p2 = demMercPx(z, lat - dLat, lng + dLng);
-            var proms = [];
-            for (var tx = Math.floor(p1[0] / 256); tx <= Math.floor(p2[0] / 256); tx++)
-                for (var ty = Math.floor(p1[1] / 256); ty <= Math.floor(p2[1] / 256); ty++)
-                    proms.push(loadDemTile(z, tx, ty));
+            var proms = demTilesForArea(lat, lng, R, z);
             Promise.all(proms).then(function() {
                 try { runViewshed(lat, lng, antH, 1.5, R, z); }
                 catch (e) {
@@ -2350,7 +2356,13 @@
             var cv = document.createElement('canvas');
             cv.width = N; cv.height = N;
             var ctx = cv.getContext('2d');
-            var scale = N / (2 * R);
+
+            // Görüntü, [lng±dLng, lat±dLat] kutusuna gerilir. Bu kutunun doğu-batı ve
+            // kuzey-güney metre karşılığı EŞİT değildir (Mercator: dLng derece olarak
+            // 1/cos(lat) kadar büyüktür). Tuvale dairesel çizip kareyi germek daireyi
+            // elipse çevirip taşırıyordu; bu yüzden x ve y ayrı ölçeklenir.
+            var scaleX = (N / 2) / R;                    // metre -> piksel (doğu-batı)
+            var scaleY = (N / 2) / R;                    // metre -> piksel (kuzey-güney)
 
             // zemin: analiz dairesi içinde "göremez" rengi (soluk kızıl, opak — katman
             // şeffaflığı raster-opacity ile verilir, üst üste binme koyulaşmaz)
@@ -2358,34 +2370,52 @@
             ctx.fillStyle = '#d08a7c'; ctx.fill();
 
             var rays = 480, steps = 170, stepM = R / steps;
-            ctx.strokeStyle = '#3fae5f';
             ctx.lineCap = 'butt';
             ctx.lineWidth = 2 * Math.PI * (N / 2) / rays + 1.5;
-            var visCount = 0, totCount = 0;
+            var visCount = 0, totCount = 0, noDataCount = 0;
+
+            // Bir ışın boyunca [d0,d1] parçasını verilen renkle çiz
+            function paintRun(sinA, cosA, d0, d1, color) {
+                ctx.strokeStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(N / 2 + d0 * sinA * scaleX, N / 2 - d0 * cosA * scaleY);
+                ctx.lineTo(N / 2 + d1 * sinA * scaleX, N / 2 - d1 * cosA * scaleY);
+                ctx.stroke();
+            }
 
             for (var ri = 0; ri < rays; ri++) {
                 var az = ri / rays * Math.PI * 2;
                 var sinA = Math.sin(az), cosA = Math.cos(az);
-                var maxTan = -1e9, runStart = -1;
+                var maxTan = -1e9;
+                var runStart = -1, ndStart = -1;
+
                 for (var si = 1; si <= steps; si++) {
                     var d = si * stepM;
                     var h = demElev(z, lat0 + d * cosA / 111320, lng0 + d * sinA / (111320 * latCos));
-                    var vis = false;
-                    if (h !== null) {
+                    var vis = false, noData = (h === null);
+
+                    if (!noData) {
                         var drop = d * d / (2 * effRe);
                         vis = ((h + rxH - drop - hTower) / d) >= maxTan;   // alıcı görüş hattında mı
                         var tanTer = (h - drop - hTower) / d;              // arazi sırtı açısı
                         if (tanTer > maxTan) maxTan = tanTer;
+                        totCount++;
+                        if (vis) visCount++;
+                    } else {
+                        noDataCount++;
                     }
-                    totCount++;
-                    if (vis) { visCount++; if (runStart < 0) runStart = d - stepM; }
+
+                    // görülebilir koşu (yeşil)
+                    if (vis && runStart < 0) runStart = d - stepM;
                     if ((!vis || si === steps) && runStart >= 0) {
-                        var dEnd = vis ? d : (d - stepM);
-                        ctx.beginPath();
-                        ctx.moveTo(N / 2 + runStart * sinA * scale, N / 2 - runStart * cosA * scale);
-                        ctx.lineTo(N / 2 + dEnd * sinA * scale, N / 2 - dEnd * cosA * scale);
-                        ctx.stroke();
+                        paintRun(sinA, cosA, runStart, vis ? d : d - stepM, '#3fae5f');
                         runStart = -1;
+                    }
+                    // veri YOK koşusu (nötr gri) — "göremez" ile karıştırılmasın
+                    if (noData && ndStart < 0) ndStart = d - stepM;
+                    if ((!noData || si === steps) && ndStart >= 0) {
+                        paintRun(sinA, cosA, ndStart, noData ? d : d - stepM, '#b9b9b9');
+                        ndStart = -1;
                     }
                 }
             }
@@ -2406,10 +2436,12 @@
             window._lastViewshed = vs;
 
             var pct = Math.round(100 * visCount / Math.max(1, totCount));
+            var ndPct = Math.round(100 * noDataCount / Math.max(1, totCount + noDataCount));
             document.getElementById('overlay-info').textContent =
-                'Kapsama: yeşil = kule görüş alanı (~%' + pct + ') · anten ' + antH +
-                ' m · yarıçap ' + (R / 1000) + ' km · arazi LOS (k=4/3)';
-            logToCSharp('info', 'Viewshed hazir: %' + pct + ' gorunur (z' + z + ')');
+                'Kapsama: yeşil = görüş alanı (~%' + pct + ') · pembe = tepe arkası' +
+                (ndPct > 0 ? ' · gri = yükseklik verisi yok (%' + ndPct + ')' : '') +
+                ' · anten ' + antH + ' m · yarıçap ' + (R / 1000) + ' km · arazi LOS (k=4/3)';
+            logToCSharp('info', 'Viewshed hazir: %' + pct + ' gorunur, %' + ndPct + ' veri yok (z' + z + ')');
         }
 
         // Popup içi kontroller: anten yüksekliği + yarıçap + analiz butonu
