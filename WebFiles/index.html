@@ -62,6 +62,33 @@
             font-size: 13px; max-width: 280px;
         }
         
+        #anno-panel {
+            position: absolute; bottom: 62px; left: 12px; z-index: 10;
+            width: 250px; background: rgba(255,255,255,0.96);
+            border: 1px solid rgba(0,0,0,0.25); border-radius: 5px;
+            box-shadow: 0 1px 6px rgba(0,0,0,0.2); font-size: 12px;
+            font-family: "Segoe UI", sans-serif;
+        }
+        #anno-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 5px 8px; background: #f0f0f0; border-bottom: 1px solid #ddd;
+            border-radius: 5px 5px 0 0; cursor: pointer; font-weight: 600;
+        }
+        #anno-body { max-height: 210px; overflow-y: auto; padding: 3px; }
+        .anno-row {
+            display: flex; align-items: center; gap: 5px;
+            padding: 3px 4px; border-bottom: 1px solid #f0f0f0;
+        }
+        .anno-row:hover { background: #f6f6f6; }
+        .anno-dot { width: 11px; height: 11px; border-radius: 3px; flex: none;
+                    border: 1px solid rgba(0,0,0,0.3); }
+        .anno-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .anno-btn { border: none; background: none; cursor: pointer; font-size: 13px;
+                    padding: 1px 3px; line-height: 1; color: #444; }
+        .anno-btn:hover { color: #000; }
+        .anno-btn.del:hover { color: #b3261e; }
+        .anno-empty { padding: 8px; color: #888; text-align: center; }
+
         #loading {
             position: absolute; top: 50%; left: 50%;
             transform: translate(-50%, -50%);
@@ -76,6 +103,14 @@
         <div id="map"></div>
         <div id="overlay-info">Harita yükleniyor...</div>
         <div id="loading">Yükleniyor...</div>
+
+        <div id="anno-panel">
+            <div id="anno-head">
+                <span>Çizimler <span id="anno-count"></span></span>
+                <span id="anno-fold">&#9660;</span>
+            </div>
+            <div id="anno-body"><div class="anno-empty">Henüz çizim yok</div></div>
+        </div>
         
         <div id="draw-toolbar">
             <button class="tool-btn" id="btn-draw-line" title="Çizgi / Rota çiz">
@@ -322,6 +357,7 @@
                 });
 
                 setupMessageListener();
+                updateAnnoPanel();
                 document.getElementById('overlay-info').textContent = 'Harita hazır. Dosya yükleyerek başlayın.';
             });
             
@@ -2101,6 +2137,7 @@
         }
 
         function renderCrimeScenes() {
+            updateAnnoPanel();
             ['cs-radius', 'cs-marker', 'cs-num', 'cs-label'].forEach(function (id) {
                 if (map.getLayer(id)) map.removeLayer(id);
             });
@@ -2452,6 +2489,72 @@
                 lat.toFixed(6) + ',' + lng.toFixed(6) + ')">&#128225; Kapsama analizi</button></div>';
         }
 
+        // ==================== ÇİZİM LİSTESİ PANELİ ====================
+        // Elle eklenen her öğe (ok, üçgen, balon, çizgi, cetvel, olay yeri) listelenir;
+        // tek tek gizlenip silinebilir.
+
+        var ANNO_NAMES = { line: 'Çizgi', measure: 'Cetvel', arrow: 'Ok', triangle: 'Üçgen',
+            rect: 'Dikdörtgen', ellipse: 'Elips', bubble: 'Balon' };
+
+        function annoTitle(a) {
+            var n = ANNO_NAMES[a.type] || 'Çizim';
+            if (a.type === 'measure' || a.type === 'line')
+                return n + ' · ' + (a.dist < 1 ? Math.round(a.dist * 1000) + ' m'
+                                               : a.dist.toFixed(2) + ' km');
+            if (a.type === 'bubble' && a.text) return n + ': ' + a.text;
+            return n;
+        }
+
+        function updateAnnoPanel() {
+            var body = document.getElementById('anno-body');
+            var cnt = document.getElementById('anno-count');
+            if (!body) return;
+            var html = '';
+
+            annotations.forEach(function(a, i) {
+                var vis = a.visible !== false;
+                html += '<div class="anno-row">' +
+                    '<span class="anno-dot" style="background:' + a.color + '"></span>' +
+                    '<span class="anno-name" title="' + escapeHTML(annoTitle(a)) + '">' +
+                        escapeHTML(annoTitle(a)) + '</span>' +
+                    '<button class="anno-btn" title="Göster/Gizle" onclick="toggleAnno(' + i + ')">' +
+                        (vis ? '&#128065;' : '&#128584;') + '</button>' +
+                    '<button class="anno-btn del" title="Sil" onclick="removeAnno(' + i + ')">&#10005;</button>' +
+                    '</div>';
+            });
+
+            crimeScenes.forEach(function(c, i) {
+                html += '<div class="anno-row">' +
+                    '<span class="anno-dot" style="background:#b3261e"></span>' +
+                    '<span class="anno-name" title="' + escapeHTML(c.label) + '">&#9873; ' +
+                        escapeHTML(c.label) + '</span>' +
+                    '<button class="anno-btn" title="Haritada göster" onclick="flyToCrime(' + i + ')">&#128269;</button>' +
+                    '<button class="anno-btn del" title="Sil" onclick="deleteCrimeScene(' + i + ')">&#10005;</button>' +
+                    '</div>';
+            });
+
+            var total = annotations.length + crimeScenes.length;
+            cnt.textContent = total ? '(' + total + ')' : '';
+            body.innerHTML = html || '<div class="anno-empty">Henüz çizim yok</div>';
+        }
+
+        function toggleAnno(i) {
+            if (!annotations[i]) return;
+            annotations[i].visible = (annotations[i].visible === false);
+            renderAnnotations();
+        }
+
+        function removeAnno(i) {
+            if (i < 0 || i >= annotations.length) return;
+            annotations.splice(i, 1);
+            renderAnnotations();
+        }
+
+        function flyToCrime(i) {
+            var c = crimeScenes[i]; if (!c) return;
+            map.easeTo({ center: [c.lng, c.lat], zoom: Math.max(map.getZoom(), 13), duration: 800 });
+        }
+
         function buildPopupHTMLFromProps(p) {
             var la = Number(p.origLat !== undefined ? p.origLat : p.lat);
             var lo = Number(p.origLng !== undefined ? p.origLng : p.lng);
@@ -2667,6 +2770,15 @@
         document.getElementById('btn-measure').addEventListener('click', function() {
             toggleDrawMode('measure', this);
         });
+        // Çizim listesi paneli: başlığa tıkla -> katla/aç
+        document.getElementById('anno-head').addEventListener('click', function() {
+            var b = document.getElementById('anno-body');
+            var f = document.getElementById('anno-fold');
+            var hidden = (b.style.display === 'none');
+            b.style.display = hidden ? 'block' : 'none';
+            f.innerHTML = hidden ? '&#9660;' : '&#9654;';
+        });
+
         document.getElementById('btn-crime').addEventListener('click', function() { toggleDrawMode('crime', this); });
         document.getElementById('btn-los').addEventListener('click', function() { toggleDrawMode('los', this); });
         document.getElementById('btn-anno-arrow').addEventListener('click', function() { toggleDrawMode('arrow', this); });
@@ -2744,28 +2856,55 @@
         
         function finishDraw() {
             if (drawPoints.length < 2) { cancelDraw(); return; }
-            renderDrawPreview();
-            
-            if (currentStyle.dashArray && currentStyle.dashArray !== 'none') {
-                var parts = currentStyle.dashArray.split(',').map(Number);
-                map.setPaintProperty('draw-line', 'line-dasharray', parts);
-            }
-            
+
             var coords = drawPoints.map(function(p) { return [p.lng, p.lat]; });
             var totalDist = calculateTotalDistance(coords);
-            
+            var isMeasure = (drawMode === 'measure');
+
+            // Tamamlanan çizimi KALICI listeye al (önceden tek 'draw-line' vardı ve
+            // yeni çizim eskisini siliyordu; artık her çizim ayrı öğe)
+            var geo = { polygons: [], lines: [coords], text: null, texts: [] };
+            if (isMeasure) {
+                for (var i = 1; i < drawPoints.length; i++) {
+                    var seg = haversine(drawPoints[i-1].lat, drawPoints[i-1].lng,
+                                        drawPoints[i].lat, drawPoints[i].lng);
+                    geo.texts.push({
+                        pos: [(drawPoints[i-1].lng + drawPoints[i].lng) / 2,
+                              (drawPoints[i-1].lat + drawPoints[i].lat) / 2],
+                        label: seg < 1 ? (seg * 1000).toFixed(0) + ' m' : seg.toFixed(2) + ' km'
+                    });
+                }
+                geo.texts.push({ pos: coords[coords.length - 1],
+                    label: 'Toplam: ' + (totalDist < 1 ? (totalDist * 1000).toFixed(0) + ' m'
+                                                       : totalDist.toFixed(2) + ' km') });
+            }
+            annotations.push({
+                type: isMeasure ? 'measure' : 'line',
+                color: currentStyle.color || '#C0463C',
+                weight: currentStyle.weight || 3,
+                dist: totalDist, visible: true, _geo: geo
+            });
+
+            // geçici önizlemeyi kaldır (artık kalıcı katmanda)
+            if (map.getLayer('draw-line')) map.removeLayer('draw-line');
+            if (map.getSource('draw-line')) map.removeSource('draw-line');
+            window._lastDrawGeojson = null;
+            clearMeasureLabels();
+            renderAnnotations();
+
             notifyCSharp('draw_complete', {
                 mode: drawMode,
                 points: coords,
                 distanceKm: totalDist
             });
-            
+
             document.querySelectorAll('.tool-btn').forEach(function(b) { b.classList.remove('active'); });
             map.getCanvas().style.cursor = '';
             drawMode = null;
-            
-            document.getElementById('overlay-info').textContent = 
-                'Çizim tamamlandı. Toplam: ' + totalDist.toFixed(2) + ' km';
+            drawPoints = [];
+
+            document.getElementById('overlay-info').textContent =
+                (isMeasure ? 'Ölçüm' : 'Çizim') + ' tamamlandı. Toplam: ' + totalDist.toFixed(2) + ' km';
         }
         
         function cancelDraw() {
@@ -2813,7 +2952,7 @@
             var pt = { lng: lngLat.lng, lat: lngLat.lat };
             if (!annoDraft || !annoDraft.a) {
                 annoDraft = { type: drawMode, color: currentStyle.color || '#C0463C',
-                    weight: currentStyle.weight || 3, a: pt, b: pt, text: '' };
+                    weight: currentStyle.weight || 3, a: pt, b: pt, text: '', visible: true };
                 annoDraft._geo = annoBuildGeometry(annoDraft.type, annoDraft.a, annoDraft.b, '');
                 renderAnnotations();
                 return;
@@ -2887,8 +3026,9 @@
         }
 
         function renderAnnotations() {
+            updateAnnoPanel();
             if (!map || !map.isStyleLoaded()) { return; }
-            var all = annotations.slice();
+            var all = annotations.filter(function(a) { return a.visible !== false; });
             if (annoDraft && annoDraft._geo) all = all.concat([annoDraft]);
 
             var fillFeats = [], lineFeats = [], textFeats = [];
@@ -2907,6 +3047,12 @@
                 if (g.text && g.text.label) textFeats.push({ type: 'Feature',
                     properties: { color: an.color, label: g.text.label },
                     geometry: { type: 'Point', coordinates: g.text.pos } });
+                // cetvel gibi çok etiketli çizimler
+                if (g.texts) g.texts.forEach(function(t) {
+                    if (t && t.label) textFeats.push({ type: 'Feature',
+                        properties: { color: an.color, label: t.label },
+                        geometry: { type: 'Point', coordinates: t.pos } });
+                });
             });
 
             var freshFill = annoSetData('anno-fill', fillFeats);
