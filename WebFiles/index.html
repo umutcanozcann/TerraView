@@ -2306,17 +2306,31 @@
         }
 
         function clearViewshed() {
-            ['viewshed-img', 'viewshed-center'].forEach(function(id) {
+            ['viewshed-fill', 'viewshed-edge', 'viewshed-center'].forEach(function(id) {
                 if (map.getLayer(id)) map.removeLayer(id);
+            });
+            ['viewshed-src', 'viewshed-edge-src', 'viewshed-center'].forEach(function(id) {
                 if (map.getSource(id)) map.removeSource(id);
             });
             window._lastViewshed = null;
         }
 
+        // VEKTÖR poligon olarak çizilir. (Raster 'image' kaynağı 3D arazi üzerine
+        // düzgün örtülmüyor, görüntüyü düz çizgiyle kırpıyordu.)
         function addViewshedOverlay(vs) {
-            map.addSource('viewshed-img', { type: 'image', url: vs.url, coordinates: vs.coords });
-            map.addLayer({ id: 'viewshed-img', type: 'raster', source: 'viewshed-img',
-                paint: { 'raster-opacity': 0.38, 'raster-resampling': 'linear' } }, baseLabelAnchor());
+            map.addSource('viewshed-src', { type: 'geojson',
+                data: { type: 'FeatureCollection', features: vs.features } });
+            map.addLayer({ id: 'viewshed-fill', type: 'fill', source: 'viewshed-src',
+                paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'op'] } },
+                baseLabelAnchor());
+
+            map.addSource('viewshed-edge-src', { type: 'geojson',
+                data: { type: 'Feature', properties: {},
+                    geometry: { type: 'LineString', coordinates: vs.edge } } });
+            map.addLayer({ id: 'viewshed-edge', type: 'line', source: 'viewshed-edge-src',
+                paint: { 'line-color': '#444444', 'line-width': 1.6,
+                    'line-dasharray': [4, 3], 'line-opacity': 0.85 } });
+
             map.addSource('viewshed-center', { type: 'geojson', data: { type: 'Feature', properties: {},
                 geometry: { type: 'Point', coordinates: vs.center } } });
             map.addLayer({ id: 'viewshed-center', type: 'circle', source: 'viewshed-center',
@@ -2352,42 +2366,27 @@
             var hTower = h0 + antH;
             var effRe = 6371000 * 4 / 3;   // radyo ufku (k=4/3)
 
-            var N = 640;
-            var cv = document.createElement('canvas');
-            cv.width = N; cv.height = N;
-            var ctx = cv.getContext('2d');
-
-            // Görüntü, [lng±dLng, lat±dLat] kutusuna gerilir. Bu kutunun doğu-batı ve
-            // kuzey-güney metre karşılığı EŞİT değildir (Mercator: dLng derece olarak
-            // 1/cos(lat) kadar büyüktür). Tuvale dairesel çizip kareyi germek daireyi
-            // elipse çevirip taşırıyordu; bu yüzden x ve y ayrı ölçeklenir.
-            var scaleX = (N / 2) / R;                    // metre -> piksel (doğu-batı)
-            var scaleY = (N / 2) / R;                    // metre -> piksel (kuzey-güney)
-
-            // zemin: analiz dairesi içinde "göremez" rengi (soluk kızıl, opak — katman
-            // şeffaflığı raster-opacity ile verilir, üst üste binme koyulaşmaz)
-            ctx.beginPath(); ctx.arc(N / 2, N / 2, N / 2, 0, Math.PI * 2);
-            ctx.fillStyle = '#d08a7c'; ctx.fill();
-
-            var rays = 480, steps = 170, stepM = R / steps;
-            ctx.lineCap = 'butt';
-            ctx.lineWidth = 2 * Math.PI * (N / 2) / rays + 1.5;
+            // Işınlar dilim (wedge) poligonlarına dönüştürülür; 3D arazi üzerinde de
+            // doğru örtülür. 1° ızgara: 360 dilim, her biri kendi görülebilirlik
+            // koşularına bölünür.
+            var rays = 360, steps = 150, stepM = R / steps;
+            var feats = [];
             var visCount = 0, totCount = 0, noDataCount = 0;
 
-            // Bir ışın boyunca [d0,d1] parçasını verilen renkle çiz
-            function paintRun(sinA, cosA, d0, d1, color) {
-                ctx.strokeStyle = color;
-                ctx.beginPath();
-                ctx.moveTo(N / 2 + d0 * sinA * scaleX, N / 2 - d0 * cosA * scaleY);
-                ctx.lineTo(N / 2 + d1 * sinA * scaleX, N / 2 - d1 * cosA * scaleY);
-                ctx.stroke();
+            function pushWedge(b1, b2, d0, d1, kind) {
+                var color = kind === 'vis' ? '#3fae5f' : (kind === 'nd' ? '#b9b9b9' : '#d08a7c');
+                var op = kind === 'vis' ? 0.45 : (kind === 'nd' ? 0.35 : 0.40);
+                feats.push({ type: 'Feature', properties: { color: color, op: op, kind: kind },
+                    geometry: { type: 'Polygon',
+                        coordinates: [wedgeRing(lat0, lng0, b1, b2, d0, d1, latCos)] } });
             }
 
             for (var ri = 0; ri < rays; ri++) {
-                var az = ri / rays * Math.PI * 2;
+                var b1 = ri * 360 / rays, b2 = (ri + 1) * 360 / rays;
+                var az = (b1 + b2) / 2 * Math.PI / 180;
                 var sinA = Math.sin(az), cosA = Math.cos(az);
                 var maxTan = -1e9;
-                var runStart = -1, ndStart = -1;
+                var runStart = -1, blkStart = -1, ndStart = -1;
 
                 for (var si = 1; si <= steps; si++) {
                     var d = si * stepM;
@@ -2405,31 +2404,30 @@
                         noDataCount++;
                     }
 
-                    // görülebilir koşu (yeşil)
+                    var last = (si === steps);
+                    // görülebilir koşu
                     if (vis && runStart < 0) runStart = d - stepM;
-                    if ((!vis || si === steps) && runStart >= 0) {
-                        paintRun(sinA, cosA, runStart, vis ? d : d - stepM, '#3fae5f');
-                        runStart = -1;
+                    if ((!vis || last) && runStart >= 0) {
+                        pushWedge(b1, b2, runStart, vis ? d : d - stepM, 'vis'); runStart = -1;
                     }
-                    // veri YOK koşusu (nötr gri) — "göremez" ile karıştırılmasın
+                    // engellenen koşu
+                    var blocked = (!vis && !noData);
+                    if (blocked && blkStart < 0) blkStart = d - stepM;
+                    if ((!blocked || last) && blkStart >= 0) {
+                        pushWedge(b1, b2, blkStart, blocked ? d : d - stepM, 'blk'); blkStart = -1;
+                    }
+                    // veri YOK koşusu — "göremez" ile karıştırılmasın
                     if (noData && ndStart < 0) ndStart = d - stepM;
-                    if ((!noData || si === steps) && ndStart >= 0) {
-                        paintRun(sinA, cosA, ndStart, noData ? d : d - stepM, '#b9b9b9');
-                        ndStart = -1;
+                    if ((!noData || last) && ndStart >= 0) {
+                        pushWedge(b1, b2, ndStart, noData ? d : d - stepM, 'nd'); ndStart = -1;
                     }
                 }
             }
 
-            // dış sınır halkası
-            ctx.beginPath(); ctx.arc(N / 2, N / 2, N / 2 - 1, 0, Math.PI * 2);
-            ctx.strokeStyle = '#444444'; ctx.lineWidth = 2; ctx.setLineDash([7, 6]); ctx.stroke();
-
-            var dLat = R / 111320, dLng = R / (111320 * latCos);
             clearViewshed();
             var vs = {
-                url: cv.toDataURL(),
-                coords: [[lng0 - dLng, lat0 + dLat], [lng0 + dLng, lat0 + dLat],
-                         [lng0 + dLng, lat0 - dLat], [lng0 - dLng, lat0 - dLat]],
+                features: feats,
+                edge: circleRing(lat0, lng0, R),
                 center: [lng0, lat0]
             };
             addViewshedOverlay(vs);
