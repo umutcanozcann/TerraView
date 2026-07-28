@@ -995,13 +995,29 @@
         function baseLabelAnchor() {
             if (!map || !map.getStyle()) return undefined;
             var lys = map.getStyle().layers || [];
-            for (var i = 0; i < lys.length; i++) {
-                if (lys[i].type === 'symbol' &&
-                    lys[i].id.indexOf('pins-') !== 0 &&
-                    lys[i].id.indexOf('route-') !== 0 &&
-                    lys[i].id.indexOf('anno-') !== 0) return lys[i].id;
+
+            // 3D bina (fill-extrusion) katmanı, ilk yazı katmanından SONRA gelebilir.
+            // Liberty'de ilk symbol index 61, bina index 84 -> pinleri ilk symbol'ün
+            // altına koyunca binalar pinlerin üstüne çiziliyor ve pinler kayboluyordu.
+            // Bu yüzden binalardan SONRAKİ ilk yazı katmanını çapa alıyoruz:
+            // pinler binaların üstünde, yer adlarının altında kalır.
+            var lastExtrusion = -1;
+            for (var i = 0; i < lys.length; i++)
+                if (lys[i].type === 'fill-extrusion') lastExtrusion = i;
+
+            for (var j = lastExtrusion + 1; j < lys.length; j++) {
+                var id = lys[j].id;
+                if (lys[j].type === 'symbol' && !isOwnLayerId(id)) return id;
             }
             return undefined;
+        }
+
+        // Bizim eklediğimiz katmanlar (çapa seçiminde atlanmalı)
+        function isOwnLayerId(id) {
+            return id.indexOf('pins-') === 0 || id.indexOf('route-') === 0 ||
+                   id.indexOf('anno-') === 0 || id.indexOf('cs-') === 0 ||
+                   id.indexOf('sector-') === 0 || id.indexOf('viewshed-') === 0 ||
+                   id.indexOf('los-') === 0 || id === 'draw-line';
         }
 
         function updatePinLayer(points) {
@@ -1289,8 +1305,10 @@
                         8, 8, 12, 10, 16, 12],
                     'text-anchor': 'left',
                     'text-offset': [1.3, 0.3],
-                    'text-allow-overlap': false,
-                    'text-optional': true
+                    // Vektör stillerde yoğun yol/POI etiketleri saatleri bastırıyordu;
+                    // saat bilgisi analiz verisi olduğu için çakışmadan muaf tutulur
+                    'text-allow-overlap': true,
+                    'text-ignore-placement': true
                 }),
                 paint: {
                     'text-color': '#222222',
