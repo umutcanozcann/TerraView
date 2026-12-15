@@ -20,8 +20,7 @@ namespace MapsApp
 
         public string Summary()
         {
-            return string.Format(
-                "{0} kayıt · konum: {1} dosyadan, {2} ID ile, {3} adresten, {4} çözülemedi · azimut: {5}",
+            return Loc.tf("hts_summary",
                 TotalRecords, ByFileCoord, ById, ByAddress, NoLocation, WithAzimuth);
         }
     }
@@ -248,12 +247,12 @@ namespace MapsApp
         private static string BuildDesc(GeoPoint p)
         {
             var sb = new System.Text.StringBuilder();
-            if (p.RecordType.Length > 0) sb.Append("Tür: ").Append(p.RecordType).Append("  ");
-            if (p.Duration.Length > 0) sb.Append("Süre: ").Append(p.Duration).Append("  ");
-            if (p.OtherNumber.Length > 0) sb.Append("Diğer no: ").Append(p.OtherNumber).Append("  ");
+            if (p.RecordType.Length > 0) sb.Append(Loc.t("hts_type")).Append(p.RecordType).Append("  ");
+            if (p.Duration.Length > 0) sb.Append(Loc.t("hts_duration")).Append(p.Duration).Append("  ");
+            if (p.OtherNumber.Length > 0) sb.Append(Loc.t("hts_otherno")).Append(p.OtherNumber).Append("  ");
             if (p.Imei.Length > 0) sb.Append("IMEI: ").Append(p.Imei).Append("  ");
-            sb.Append("Hücre: ").Append(p.CellId);
-            if (p.Azimuth >= 0) sb.Append("  Azimut: ").Append(p.Azimuth).Append("°");
+            sb.Append(Loc.t("hts_cell")).Append(p.CellId);
+            if (p.Azimuth >= 0) sb.Append("  " + Loc.t("hts_azimuth")).Append(p.Azimuth).Append("°");
             return sb.ToString();
         }
 

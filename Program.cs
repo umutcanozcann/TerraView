@@ -37,6 +37,7 @@ namespace MapsApp
             EnableHiDpi();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Loc.Load(); // Kayıtlı dili UI oluşturulmadan önce yükle
             Application.Run(new MainForm());
         }
     }

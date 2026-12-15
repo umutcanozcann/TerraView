@@ -60,7 +60,7 @@ namespace MapsApp
         {
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.AutoScaleDimensions = new SizeF(96f, 96f);
-            this.Text = "Rota Analizi";
+            this.Text = Loc.t("route_title");
             this.Size = new Size(1350, 860);
             this.MinimumSize = new Size(900, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -77,7 +77,7 @@ namespace MapsApp
             int y = 10;
 
             var btnRefresh = new Button();
-            btnRefresh.Text = "Ana pencereden yenile";
+            btnRefresh.Text = Loc.t("btn_refresh");
             btnRefresh.Location = new Point(10, y);
             btnRefresh.Size = new Size(338, 30);
             btnRefresh.Click += (s, e) => {
@@ -89,7 +89,7 @@ namespace MapsApp
             y += 38;
 
             var lblDay = new Label();
-            lblDay.Text = "Gün:";
+            lblDay.Text = Loc.t("lbl_day");
             lblDay.Location = new Point(10, y + 5);
             lblDay.Size = new Size(40, 22);
 
@@ -103,7 +103,7 @@ namespace MapsApp
             // Serbest tarih+saat aralığı (gece 22:00 -> ertesi 03:00 gibi gün aşan
             // aralıklar için); gün seçici yalnızca bu ikisini dolduran bir ön ayar
             var lblStart = new Label();
-            lblStart.Text = "Başlangıç:";
+            lblStart.Text = Loc.t("lbl_start");
             lblStart.Location = new Point(10, y + 5);
             lblStart.Size = new Size(75, 22);
 
@@ -117,7 +117,7 @@ namespace MapsApp
             y += 30;
 
             var lblEnd = new Label();
-            lblEnd.Text = "Bitiş:";
+            lblEnd.Text = Loc.t("lbl_end");
             lblEnd.Location = new Point(10, y + 5);
             lblEnd.Size = new Size(75, 22);
 
@@ -130,7 +130,7 @@ namespace MapsApp
             dtEnd.ValueChanged += (s, e) => { if (!suppressUi) Redraw(); };
 
             var btnNight = new Button();
-            btnNight.Text = "Gece 22→03";
+            btnNight.Text = Loc.t("btn_night");
             btnNight.Location = new Point(258, y - 30);
             btnNight.Size = new Size(90, 56);
             btnNight.Click += (s, e) => {
@@ -144,7 +144,7 @@ namespace MapsApp
             y += 34;
 
             var lblLay = new Label();
-            lblLay.Text = "Şüpheliler (katmanlar):";
+            lblLay.Text = Loc.t("lbl_suspects");
             lblLay.Location = new Point(10, y);
             lblLay.Size = new Size(200, 18);
             y += 20;
@@ -158,7 +158,7 @@ namespace MapsApp
 
             // HTS ping-pong yumuşatma kontrolleri (0 = kapalı)
             var lblMerge = new Label();
-            lblMerge.Text = "Yakın bazları birleştir (m):";
+            lblMerge.Text = Loc.t("lbl_merge");
             lblMerge.Location = new Point(10, y + 4);
             lblMerge.Size = new Size(170, 20);
 
@@ -173,7 +173,7 @@ namespace MapsApp
             y += 30;
 
             var lblDwell = new Label();
-            lblDwell.Text = "Kısa ziyaret eşiği (dk):";
+            lblDwell.Text = Loc.t("lbl_dwell");
             lblDwell.Location = new Point(10, y + 4);
             lblDwell.Size = new Size(170, 20);
 
@@ -188,7 +188,7 @@ namespace MapsApp
 
             // Gölge/ışık, aralığın BİTİŞ anındaki Güneş/Ay konumuna göre çizilir
             chkEventLight = new CheckBox();
-            chkEventLight.Text = "Olay anı ışığı (aralık bitişindeki Güneş/Ay)";
+            chkEventLight.Text = Loc.t("chk_event_light");
             chkEventLight.Location = new Point(10, y);
             chkEventLight.Size = new Size(338, 22);
             chkEventLight.CheckedChanged += (s, e) => {
@@ -224,9 +224,9 @@ namespace MapsApp
             lvStops.Columns.Add("#", 28);
             lvStops.Columns.Add("Katman", 56);
             lvStops.Columns.Add("Baz", 92);
-            lvStops.Columns.Add("Varış", 68);
-            lvStops.Columns.Add("Ayrılış", 68);
-            lvStops.Columns.Add("Süre", 42);
+            lvStops.Columns.Add(Loc.t("col_arrival"), 68);
+            lvStops.Columns.Add(Loc.t("col_departure"), 68);
+            lvStops.Columns.Add(Loc.t("col_duration"), 42);
 
             sidePanel.Controls.Add(btnRefresh);
             sidePanel.Controls.Add(lblDay);
@@ -264,7 +264,7 @@ namespace MapsApp
                 string htmlPath = Path.Combine(Application.StartupPath, "WebFiles", "index.html");
                 if (!File.Exists(htmlPath))
                 {
-                    MessageBox.Show("index.html bulunamadı!", "Hata");
+                    MessageBox.Show(Loc.t("status_index_notfound"), Loc.t("title_error"));
                     return;
                 }
 
@@ -282,7 +282,7 @@ namespace MapsApp
             }
             catch (Exception ex)
             {
-                MessageBox.Show("WebView2 başlatılamadı: " + ex.Message, "Hata");
+                MessageBox.Show(Loc.t("msg_webview_fail") + ex.Message, Loc.t("title_error"));
             }
         }
 
@@ -338,7 +338,7 @@ namespace MapsApp
 
             var prevDay = cmbDay.SelectedItem as string;
             cmbDay.Items.Clear();
-            cmbDay.Items.Add("Tüm günler");
+            cmbDay.Items.Add(Loc.t("all_days"));
             foreach (var d in days) cmbDay.Items.Add(d.ToString("dd.MM.yyyy"));
             int idx = prevDay != null ? cmbDay.Items.IndexOf(prevDay) : -1;
 
@@ -469,9 +469,9 @@ namespace MapsApp
 
         private static string FmtDur(TimeSpan ts)
         {
-            if (ts.TotalMinutes < 1) return "<1dk";
-            if (ts.TotalHours >= 1) return string.Format("{0}s {1}dk", (int)ts.TotalHours, ts.Minutes);
-            return string.Format("{0}dk", ts.Minutes);
+            if (ts.TotalMinutes < 1) return Loc.t("fmt_dur_lt1");
+            if (ts.TotalHours >= 1) return Loc.tf("fmt_dur_hm", (int)ts.TotalHours, ts.Minutes);
+            return Loc.tf("fmt_dur_m", ts.Minutes);
         }
 
         private void Redraw()
@@ -481,7 +481,7 @@ namespace MapsApp
             var end = dtEnd.Value;
             if (end <= start)
             {
-                lblRouteInfo.Text = "Geçersiz aralık: bitiş, başlangıçtan sonra olmalı";
+                lblRouteInfo.Text = Loc.t("route_invalid_range");
                 lvStops.Items.Clear();
                 Post(new { type = "draw_route", data = new { routes = new List<object>() } });
                 return;
@@ -541,8 +541,7 @@ namespace MapsApp
             }
             lvStops.EndUpdate();
 
-            lblRouteInfo.Text = string.Format("{0} durak (ham: {1}) · {2:dd.MM HH:mm} – {3:dd.MM HH:mm}",
-                totalStops, rawStops, start, end);
+            lblRouteInfo.Text = Loc.tf("fmt_route_info", totalStops, rawStops, start, end);
 
             Post(new { type = "draw_route", data = new { routes = routes } });
         }

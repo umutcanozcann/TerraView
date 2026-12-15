@@ -58,6 +58,18 @@ namespace MapsApp
         private ComboBox cmbShadeTone;
         private TrackBar shadeDirSlider, shadeIntSlider;
         private Label lblShadeTone, lblShadeDir, lblShadeInt;
+        private ToolStripStatusLabel lblLang;
+        private ToolStripComboBox cmbLang;
+        private int _pinCount = 0;
+        static readonly string[] MapStyleKeys = {
+            "style_osm", "style_opentopo", "style_esri_sat", "style_esri_street", "style_esri_topo",
+            "style_esri_gray", "style_esri_natgeo", "style_carto_light", "style_carto_dark", "style_carto_voyager",
+            "style_cyclosm", "style_osm_humanitarian", "style_wikimedia",
+            "style_vector_liberty", "style_vector_bright", "style_vector_positron"
+        };
+        static readonly string[] LineTypeKeys = { "line_solid", "line_dashed", "line_dotted" };
+        static readonly string[] PinStyleKeys = { "pin_circle", "pin_drop", "pin_numbered", "pin_clock" };
+        static readonly string[] ShadeToneKeys = { "shade_brown", "shade_gray", "shade_coolblue" };
         
         private StatusStrip statusBar;
         private ToolStripStatusLabel lblStatus, lblPinCount, lblCoord;
@@ -83,6 +95,7 @@ namespace MapsApp
         public MainForm()
         {
             InitializeComponent();
+            Loc.Changed += OnLanguageChanged;
             this.Load += MainForm_Load;
         }
         
@@ -94,7 +107,7 @@ namespace MapsApp
             // yerleşimin yüksek-DPI ekranda doğru boyutlanması için
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.AutoScaleDimensions = new SizeF(96f, 96f);
-            this.Text = "MapsApp - KML Harita Görüntüleyici";
+            Loc.Reg(this, "app_title");
             this.Size = new Size(1400, 900);
             this.MinimumSize = new Size(1000, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -117,18 +130,18 @@ namespace MapsApp
             
             // --- Layer Yönetimi ---
             var grpLayers = new GroupBox();
-            grpLayers.Text = "Katmanlar (Layer)";
+            Loc.Reg(grpLayers, "grp_layers");
             grpLayers.Location = new Point(5, yPos);
             grpLayers.Size = new Size(fullWidth, 190);
             
             btnAddLayer = new Button();
-            btnAddLayer.Text = "+ KML/KMZ";
+            Loc.Reg(btnAddLayer, "btn_add_kml");
             btnAddLayer.Location = new Point(8, 20);
             btnAddLayer.Size = new Size((fullWidth - 26) / 2, 30);
             btnAddLayer.Click += BtnAddLayer_Click;
 
             btnAddHts = new Button();
-            btnAddHts.Text = "+ HTS (xlsx)";
+            Loc.Reg(btnAddHts, "btn_add_hts");
             btnAddHts.Location = new Point(8 + (fullWidth - 26) / 2 + 4, 20);
             btnAddHts.Size = new Size((fullWidth - 26) / 2, 30);
             btnAddHts.Click += BtnAddHts_Click;
@@ -147,25 +160,25 @@ namespace MapsApp
             
             // --- Zaman Filtresi ---
             grpTime = new GroupBox();
-            grpTime.Text = "Zaman Filtresi";
+            Loc.Reg(grpTime, "grp_time");
             grpTime.Location = new Point(5, yPos);
             grpTime.Size = new Size(fullWidth, 222);
             grpTime.Enabled = false;
 
             chkTimeFilter = new CheckBox();
-            chkTimeFilter.Text = "Zaman filtresini etkinleştir";
+            Loc.Reg(chkTimeFilter, "chk_time_filter");
             chkTimeFilter.Location = new Point(10, 20);
             chkTimeFilter.Size = new Size(fullWidth - 20, 22);
             chkTimeFilter.CheckedChanged += ChkTimeFilter_Changed;
 
             lblTimeRange = new Label();
-            lblTimeRange.Text = "Aralık: --";
+            Loc.Reg(lblTimeRange, "lbl_time_range");
             lblTimeRange.Location = new Point(10, 44);
             lblTimeRange.Size = new Size(270, 14);
             lblTimeRange.Font = new Font("Segoe UI", 7);
 
             lblTimeStart = new Label();
-            lblTimeStart.Text = "Başlangıç: --";
+            Loc.Reg(lblTimeStart, "lbl_time_start");
             lblTimeStart.Location = new Point(10, 62);
             lblTimeStart.Size = new Size(270, 14);
             lblTimeStart.Font = new Font("Segoe UI", 7);
@@ -180,7 +193,7 @@ namespace MapsApp
             timeSliderStart.ValueChanged += TimeSlider_ValueChanged;
 
             lblTimeEnd = new Label();
-            lblTimeEnd.Text = "Bitiş: --";
+            Loc.Reg(lblTimeEnd, "lbl_time_end");
             lblTimeEnd.Location = new Point(10, 120);
             lblTimeEnd.Size = new Size(270, 14);
             lblTimeEnd.Font = new Font("Segoe UI", 7);
@@ -196,13 +209,13 @@ namespace MapsApp
 
             // Pencereyi kaydırma: seçili aralığı genişliğini koruyarak adım adım ileri/geri taşı
             lblStepWin = new Label();
-            lblStepWin.Text = "Pencereyi kaydır:";
+            Loc.Reg(lblStepWin, "lbl_step_win");
             lblStepWin.Location = new Point(10, 184);
             lblStepWin.Size = new Size(105, 22);
             lblStepWin.TextAlign = ContentAlignment.MiddleLeft;
 
             btnStepBack = new Button();
-            btnStepBack.Text = "◀";
+            Loc.Reg(btnStepBack, "btn_step_back");
             btnStepBack.Location = new Point(118, 182);
             btnStepBack.Size = new Size(34, 24);
             btnStepBack.Click += (s, e) => ShiftWindow(-(int)numTimeStep.Value);
@@ -215,13 +228,13 @@ namespace MapsApp
             numTimeStep.Value = 15;
 
             var lblStepUnit = new Label();
-            lblStepUnit.Text = "dk";
+            Loc.Reg(lblStepUnit, "lbl_step_unit");
             lblStepUnit.Location = new Point(215, 184);
             lblStepUnit.Size = new Size(20, 22);
             lblStepUnit.TextAlign = ContentAlignment.MiddleLeft;
 
             btnStepFwd = new Button();
-            btnStepFwd.Text = "▶";
+            Loc.Reg(btnStepFwd, "btn_step_fwd");
             btnStepFwd.Location = new Point(238, 182);
             btnStepFwd.Size = new Size(34, 24);
             btnStepFwd.Click += (s, e) => ShiftWindow((int)numTimeStep.Value);
@@ -241,7 +254,7 @@ namespace MapsApp
             
             // --- Çizim & Görünüm Stili ---
             grpStyle = new GroupBox();
-            grpStyle.Text = "Görünüm";
+            Loc.Reg(grpStyle, "grp_style");
             grpStyle.Location = new Point(5, yPos);
             grpStyle.Size = new Size(fullWidth, 200);
             
@@ -249,7 +262,7 @@ namespace MapsApp
             
             // Harita Stili
             var lblMapSt = new Label();
-            lblMapSt.Text = "Harita:";
+            Loc.Reg(lblMapSt, "lbl_map_style");
             lblMapSt.Location = new Point(10, sy);
             lblMapSt.Size = new Size(50, ctrlHeight);
             lblMapSt.TextAlign = ContentAlignment.MiddleLeft;
@@ -258,19 +271,14 @@ namespace MapsApp
             cmbMapStyle.Location = new Point(65, sy);
             cmbMapStyle.Size = new Size(210, ctrlHeight);
             cmbMapStyle.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbMapStyle.Items.AddRange(new string[] {
-                "OpenStreetMap", "OpenTopoMap", "Esri Uydu", "Esri Sokak", "Esri Topo",
-                "Esri Gri", "Esri NatGeo", "CartoDB Açık", "CartoDB Koyu", "CartoDB Voyager",
-                "CyclOSM", "OSM Humanitarian", "Wikimedia",
-                "Vektör: Liberty", "Vektör: Bright", "Vektör: Positron"
-            });
+            PopulateCombo(cmbMapStyle, MapStyleKeys);
             cmbMapStyle.SelectedIndex = 0;
             cmbMapStyle.SelectedIndexChanged += CmbMapStyle_Changed;
             sy += ctrlHeight + gap + 4;
             
             // Renk (çizim için)
             var lblCol = new Label();
-            lblCol.Text = "Çizgi Rengi:";
+            Loc.Reg(lblCol, "lbl_color");
             lblCol.Location = new Point(10, sy);
             lblCol.Size = new Size(70, ctrlHeight);
             lblCol.TextAlign = ContentAlignment.MiddleLeft;
@@ -291,7 +299,7 @@ namespace MapsApp
             
             // Kalınlık
             var lblW = new Label();
-            lblW.Text = "Kalınlık:";
+            Loc.Reg(lblW, "lbl_weight");
             lblW.Location = new Point(10, sy);
             lblW.Size = new Size(60, ctrlHeight);
             lblW.TextAlign = ContentAlignment.MiddleLeft;
@@ -307,7 +315,7 @@ namespace MapsApp
             
             // Çizgi tipi
             var lblType = new Label();
-            lblType.Text = "Tip:";
+            Loc.Reg(lblType, "lbl_type");
             lblType.Location = new Point(10, sy);
             lblType.Size = new Size(35, ctrlHeight);
             lblType.TextAlign = ContentAlignment.MiddleLeft;
@@ -316,14 +324,14 @@ namespace MapsApp
             cmbLineType.Location = new Point(50, sy);
             cmbLineType.Size = new Size(100, ctrlHeight);
             cmbLineType.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbLineType.Items.AddRange(new string[] { "Düz", "Kesikli", "Noktalı" });
+            PopulateCombo(cmbLineType, LineTypeKeys);
             cmbLineType.SelectedIndex = 0;
             cmbLineType.SelectedIndexChanged += OnStyleChanged;
             sy += ctrlHeight + gap;
             
             // Opaklık
             var lblOp = new Label();
-            lblOp.Text = "Opaklık:";
+            Loc.Reg(lblOp, "lbl_opacity");
             lblOp.Location = new Point(10, sy);
             lblOp.Size = new Size(55, ctrlHeight);
             lblOp.TextAlign = ContentAlignment.MiddleLeft;
@@ -346,14 +354,14 @@ namespace MapsApp
             
             // Ok ucu + Pin Stili yan yana
             chkArrowhead = new CheckBox();
-            chkArrowhead.Text = "Ok ucu";
+            Loc.Reg(chkArrowhead, "chk_arrowhead");
             chkArrowhead.Location = new Point(10, sy);
             chkArrowhead.Size = new Size(80, ctrlHeight);
             chkArrowhead.Checked = true;
             chkArrowhead.CheckedChanged += OnStyleChanged;
             
             var lblPinSt = new Label();
-            lblPinSt.Text = "Pin:";
+            Loc.Reg(lblPinSt, "lbl_pin_style");
             lblPinSt.Location = new Point(95, sy);
             lblPinSt.Size = new Size(30, ctrlHeight);
             lblPinSt.TextAlign = ContentAlignment.MiddleLeft;
@@ -362,21 +370,21 @@ namespace MapsApp
             cmbPinStyle.Location = new Point(130, sy);
             cmbPinStyle.Size = new Size(120, ctrlHeight);
             cmbPinStyle.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbPinStyle.Items.AddRange(new string[] { "Daire", "Damla Pin", "Sayılı Balon", "Saat Kadranı" });
+            PopulateCombo(cmbPinStyle, PinStyleKeys);
             cmbPinStyle.SelectedIndex = 0;
             cmbPinStyle.SelectedIndexChanged += OnPinStyleChanged;
             sy += ctrlHeight + gap;
             
             // 3D Arazi + Viewport yan yana
             chkTerrain = new CheckBox();
-            chkTerrain.Text = "3D Arazi";
+            Loc.Reg(chkTerrain, "chk_terrain");
             chkTerrain.Location = new Point(10, sy);
             chkTerrain.Size = new Size(80, ctrlHeight);
             chkTerrain.Checked = false;
             chkTerrain.CheckedChanged += ChkTerrain_CheckedChanged;
             
             chkViewportFilter = new CheckBox();
-            chkViewportFilter.Text = "Görünen pinler";
+            Loc.Reg(chkViewportFilter, "chk_viewport");
             chkViewportFilter.Location = new Point(95, sy);
             chkViewportFilter.Size = new Size(130, ctrlHeight);
             chkViewportFilter.Checked = false;
@@ -385,7 +393,7 @@ namespace MapsApp
 
             // Yeni veri/çizimde haritayı tüm pinlere göre otomatik çerçevele (varsayılan açık)
             chkAutoFrame = new CheckBox();
-            chkAutoFrame.Text = "Otomatik çerçevele (yeni veride)";
+            Loc.Reg(chkAutoFrame, "chk_auto_frame");
             chkAutoFrame.Location = new Point(10, sy);
             chkAutoFrame.Size = new Size(fullWidth - 25, ctrlHeight);
             chkAutoFrame.Checked = true;
@@ -394,7 +402,7 @@ namespace MapsApp
 
             // Arazi yükseklik abartma kaydırıcısı (yalnızca 3D Arazi açıkken anlamlı)
             lblExaggeration = new Label();
-            lblExaggeration.Text = "Yükseklik abartma: 1.0x";
+            lblExaggeration.Text = Loc.tf("fmt_exaggeration", 1.0);
             lblExaggeration.Location = new Point(10, sy + 4);
             lblExaggeration.Size = new Size(150, ctrlHeight);
             lblExaggeration.Enabled = false;
@@ -412,7 +420,7 @@ namespace MapsApp
 
             // Gerçek zamanlı astronomik ışık: gölge yönü Güneş'in (gece Ay'ın) o anki konumundan
             chkSunlight = new CheckBox();
-            chkSunlight.Text = "Güneş/Ay ışığı (gerçek zamanlı gölge)";
+            Loc.Reg(chkSunlight, "chk_sunlight");
             chkSunlight.Location = new Point(10, sy);
             chkSunlight.Size = new Size(fullWidth - 25, 22);
             chkSunlight.Checked = false;
@@ -421,7 +429,7 @@ namespace MapsApp
 
             // Sektör konileri: otomatik çizim + menzil (kırsalda kule menzili çok daha uzun)
             chkAutoSectors = new CheckBox();
-            chkAutoSectors.Text = "Sektör konilerini otomatik çiz";
+            Loc.Reg(chkAutoSectors, "chk_auto_sectors");
             chkAutoSectors.Location = new Point(10, sy);
             chkAutoSectors.Size = new Size(fullWidth - 25, 22);
             chkAutoSectors.Checked = false;
@@ -434,7 +442,7 @@ namespace MapsApp
             // Azimutu kayıtlı olmayan hücreler varsayılan olarak çizilmez (harita kapanmasın).
             // Bu kutu, onları da aday koni/daire olarak göstermeyi açar.
             chkSectorsAll = new CheckBox();
-            chkSectorsAll.Text = "Azimutsuzları da çiz (aday yönler)";
+            Loc.Reg(chkSectorsAll, "chk_sectors_all");
             chkSectorsAll.Location = new Point(24, sy);
             chkSectorsAll.Size = new Size(fullWidth - 39, 22);
             chkSectorsAll.Checked = false;
@@ -443,7 +451,7 @@ namespace MapsApp
             sy += 24;
 
             lblSectorRadius = new Label();
-            lblSectorRadius.Text = "Sektör menzili: 2.0 km";
+            lblSectorRadius.Text = Loc.tf("fmt_sector_range", 2.0);
             lblSectorRadius.Location = new Point(10, sy + 4);
             lblSectorRadius.Size = new Size(130, ctrlHeight);
             lblSectorRadius.TextAlign = ContentAlignment.MiddleLeft;
@@ -457,14 +465,14 @@ namespace MapsApp
             sectorRadiusSlider.TickFrequency = 20;
             sectorRadiusSlider.ValueChanged += (s, e) => {
                 double km = sectorRadiusSlider.Value / 10.0;
-                lblSectorRadius.Text = string.Format("Sektör menzili: {0:0.0} km", km);
+                lblSectorRadius.Text = Loc.tf("fmt_sector_range", km);
                 SendJs("set_sector_radius", new { meters = (int)(km * 1000) });
             };
             sy += 38;
 
             // Koniyi araziye göre kırp: tepenin arkasında kalan kısımlar düşer
             chkSectorTerrain = new CheckBox();
-            chkSectorTerrain.Text = "Arazi engeli uygula (görüş hattı)";
+            Loc.Reg(chkSectorTerrain, "chk_sector_terrain");
             chkSectorTerrain.Location = new Point(10, sy);
             chkSectorTerrain.Size = new Size(fullWidth - 25, 22);
             chkSectorTerrain.Checked = false;
@@ -475,7 +483,7 @@ namespace MapsApp
             sy += 26;
 
             var lblAntH = new Label();
-            lblAntH.Text = "Anten yüksekliği:";
+            Loc.Reg(lblAntH, "lbl_antenna_h");
             lblAntH.Location = new Point(10, sy + 4);
             lblAntH.Size = new Size(110, ctrlHeight);
             lblAntH.TextAlign = ContentAlignment.MiddleLeft;
@@ -491,14 +499,14 @@ namespace MapsApp
                 SendJs("set_sector_antenna", new { meters = (int)numAntennaH.Value });
 
             var lblAntUnit = new Label();
-            lblAntUnit.Text = "m";
+            Loc.Reg(lblAntUnit, "lbl_ant_unit");
             lblAntUnit.Location = new Point(190, sy + 4);
             lblAntUnit.Size = new Size(20, ctrlHeight);
             sy += ctrlHeight + gap;
 
             // Tek anahtarla gerçek bina görünümü: Esri Uydu + 3D Arazi; kapatınca öncekine döner
             chkSat3D = new CheckBox();
-            chkSat3D.Text = "Uydu 3D (Esri Uydu + Arazi)";
+            Loc.Reg(chkSat3D, "chk_sat3d");
             chkSat3D.Location = new Point(10, sy);
             chkSat3D.Size = new Size(fullWidth - 25, 22);
             chkSat3D.Checked = false;
@@ -507,7 +515,7 @@ namespace MapsApp
 
             // Uydu/raster üstüne OSM bina extrusion'ları (kapsam OSM verisi kadardır)
             chkSatBuildings = new CheckBox();
-            chkSatBuildings.Text = "3D binalar (OSM kapsamı ölçüsünde)";
+            Loc.Reg(chkSatBuildings, "chk_sat_buildings");
             chkSatBuildings.Location = new Point(10, sy);
             chkSatBuildings.Size = new Size(fullWidth - 25, 22);
             chkSatBuildings.Checked = false;
@@ -516,7 +524,7 @@ namespace MapsApp
 
             // Manuel gölgeleme (Güneş/Ay ışığı kapalıyken geçerli)
             lblShadeTone = new Label();
-            lblShadeTone.Text = "Gölge tonu:";
+            Loc.Reg(lblShadeTone, "lbl_shade_tone");
             lblShadeTone.Location = new Point(10, sy + 4);
             lblShadeTone.Size = new Size(80, ctrlHeight);
             lblShadeTone.TextAlign = ContentAlignment.MiddleLeft;
@@ -525,13 +533,13 @@ namespace MapsApp
             cmbShadeTone.Location = new Point(95, sy);
             cmbShadeTone.Size = new Size(130, ctrlHeight);
             cmbShadeTone.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbShadeTone.Items.AddRange(new string[] { "Kahverengi", "Gri", "Soğuk Mavi" });
+            PopulateCombo(cmbShadeTone, ShadeToneKeys);
             cmbShadeTone.SelectedIndex = 0;
             cmbShadeTone.SelectedIndexChanged += (s, e) => SendHillshadeStyle();
             sy += ctrlHeight + gap;
 
             lblShadeDir = new Label();
-            lblShadeDir.Text = "Işık yönü: 335°";
+            lblShadeDir.Text = Loc.tf("fmt_light_dir", 335);
             lblShadeDir.Location = new Point(10, sy + 4);
             lblShadeDir.Size = new Size(100, ctrlHeight);
             lblShadeDir.TextAlign = ContentAlignment.MiddleLeft;
@@ -544,13 +552,13 @@ namespace MapsApp
             shadeDirSlider.Value = 335;
             shadeDirSlider.TickFrequency = 45;
             shadeDirSlider.ValueChanged += (s, e) => {
-                lblShadeDir.Text = string.Format("Işık yönü: {0}°", shadeDirSlider.Value);
+                lblShadeDir.Text = Loc.tf("fmt_light_dir", shadeDirSlider.Value);
                 SendHillshadeStyle();
             };
             sy += 38;
 
             lblShadeInt = new Label();
-            lblShadeInt.Text = "Gölge şiddeti: 50%";
+            lblShadeInt.Text = Loc.tf("fmt_shadow_int", 50);
             lblShadeInt.Location = new Point(10, sy + 4);
             lblShadeInt.Size = new Size(100, ctrlHeight);
             lblShadeInt.TextAlign = ContentAlignment.MiddleLeft;
@@ -563,13 +571,13 @@ namespace MapsApp
             shadeIntSlider.Value = 50;
             shadeIntSlider.TickFrequency = 10;
             shadeIntSlider.ValueChanged += (s, e) => {
-                lblShadeInt.Text = string.Format("Gölge şiddeti: {0}%", shadeIntSlider.Value);
+                lblShadeInt.Text = Loc.tf("fmt_shadow_int", shadeIntSlider.Value);
                 SendHillshadeStyle();
             };
             sy += 38;
 
             var btnRoute = new Button();
-            btnRoute.Text = "Rota Analizi...";
+            Loc.Reg(btnRoute, "btn_route");
             btnRoute.Location = new Point(10, sy);
             btnRoute.Size = new Size(fullWidth - 25, 30);
             btnRoute.Click += BtnRoute_Click;
@@ -622,14 +630,23 @@ namespace MapsApp
             
             // Status bar
             statusBar = new StatusStrip();
-            lblStatus = new ToolStripStatusLabel("Hazır");
-            lblPinCount = new ToolStripStatusLabel("Pin: 0");
+            lblStatus = new ToolStripStatusLabel(Loc.t("status_ready"));
+            lblPinCount = new ToolStripStatusLabel(Loc.tf("fmt_pin_count", 0));
             lblCoord = new ToolStripStatusLabel("");
             lblStatus.Spring = true;
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             statusBar.Items.Add(lblStatus);
             statusBar.Items.Add(lblPinCount);
             statusBar.Items.Add(lblCoord);
+            lblLang = new ToolStripStatusLabel(Loc.t("lang_label"));
+            cmbLang = new ToolStripComboBox();
+            cmbLang.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbLang.Width = 90;
+            cmbLang.Items.AddRange(new object[] { Loc.t("lang_tr"), Loc.t("lang_en") });
+            cmbLang.SelectedIndex = (int)Loc.Current;
+            cmbLang.SelectedIndexChanged += CmbLang_Changed;
+            statusBar.Items.Add(lblLang);
+            statusBar.Items.Add(cmbLang);
             
             var mainPanel = new Panel();
             mainPanel.Dock = DockStyle.Fill;
@@ -639,7 +656,57 @@ namespace MapsApp
             this.Controls.Add(controlPanel);
             this.Controls.Add(statusBar);
         }
-        
+
+        // ==================== i18N YARDIMCILARI ====================
+
+        private static void PopulateCombo(ComboBox cmb, string[] keys)
+        {
+            cmb.Items.Clear();
+            foreach (var k in keys) cmb.Items.Add(Loc.t(k));
+        }
+
+        private static void RepopComboInPlace(ComboBox cmb, string[] keys)
+        {
+            int idx = cmb.SelectedIndex;
+            for (int i = 0; i < keys.Length && i < cmb.Items.Count; i++)
+                cmb.Items[i] = Loc.t(keys[i]);
+            cmb.SelectedIndex = idx;
+            cmb.Invalidate();
+        }
+
+        private void RepopCombos()
+        {
+            RepopComboInPlace(cmbMapStyle, MapStyleKeys);
+            RepopComboInPlace(cmbLineType, LineTypeKeys);
+            RepopComboInPlace(cmbPinStyle, PinStyleKeys);
+            RepopComboInPlace(cmbShadeTone, ShadeToneKeys);
+        }
+
+        private void SetPinCount(int total)
+        {
+            _pinCount = total;
+            lblPinCount.Text = Loc.tf("fmt_pin_count", total);
+        }
+
+        private void CmbLang_Changed(object sender, EventArgs e)
+        {
+            Loc.SetLang((Loc.Lang)cmbLang.SelectedIndex);
+        }
+
+        private void OnLanguageChanged()
+        {
+            RepopCombos();
+            try { RefreshLayerPanel(); } catch { }
+            lblStatus.Text = Loc.t("status_ready");
+            lblPinCount.Text = Loc.tf("fmt_pin_count", _pinCount);
+            SendLanguageToJs();
+        }
+
+        private void SendLanguageToJs()
+        {
+            SendJs("set_language", new { lang = Loc.Current == Loc.Lang.EN ? "en" : "tr" });
+        }
+
         // ==================== WEBVIEW BAŞLATMA ====================
         
         // WebView2 ortamını dayanıklı biçimde oluştur: varsayılan klasör bayat kilit
@@ -678,14 +745,14 @@ namespace MapsApp
         {
             try
             {
-                lblStatus.Text = "WebView2 başlatılıyor...";
+                lblStatus.Text = Loc.t("status_webview_starting");
                 var env = await CreateWebViewEnvironmentResilient();
                 await webView.EnsureCoreWebView2Async(env);
                 
                 string htmlPath = Path.Combine(Application.StartupPath, "WebFiles", "index.html");
                 if (!File.Exists(htmlPath))
                 {
-                    lblStatus.Text = "index.html bulunamadı!";
+                    lblStatus.Text = Loc.t("status_index_notfound");
                     return;
                 }
                 
@@ -693,14 +760,15 @@ namespace MapsApp
                 webView.CoreWebView2.NavigationCompleted += (s, args) =>
                 {
                     isInitialized = args.IsSuccess;
-                    lblStatus.Text = args.IsSuccess ? "Harita hazır." : "Yükleme hatası.";
+                    lblStatus.Text = args.IsSuccess ? Loc.t("status_map_ready") : Loc.t("status_load_error");
+                    if (args.IsSuccess) SendLanguageToJs();
                 };
                 webView.CoreWebView2.WebMessageReceived += WebView_WebMessageReceived;
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Hata: " + ex.Message;
-                MessageBox.Show("WebView2 başlatılamadı: " + ex.Message, "Hata",
+                lblStatus.Text = Loc.t("status_error") + ex.Message;
+                MessageBox.Show(Loc.t("msg_webview_fail") + ex.Message, Loc.t("title_error"),
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -711,8 +779,8 @@ namespace MapsApp
         {
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Title = "HTS dosyası seç (UYAP xlsx)";
-                ofd.Filter = "HTS Excel (*.xlsx)|*.xlsx|Tüm dosyalar (*.*)|*.*";
+                ofd.Title = Loc.t("dlg_hts_title");
+                ofd.Filter = Loc.t("dlg_hts_filter");
                 ofd.Multiselect = true;
                 if (ofd.ShowDialog() != DialogResult.OK) return;
                 foreach (var f in ofd.FileNames) AddHtsLayer(f);
@@ -723,7 +791,7 @@ namespace MapsApp
         {
             try
             {
-                lblStatus.Text = "HTS okunuyor: " + Path.GetFileName(filePath);
+                lblStatus.Text = Loc.t("status_hts_reading") + Path.GetFileName(filePath);
                 Cursor = Cursors.WaitCursor;
                 Application.DoEvents();
 
@@ -735,11 +803,8 @@ namespace MapsApp
                 if (res.Points.Count == 0)
                 {
                     Cursor = Cursors.Default;
-                    string extra = haveIdx ? "" :
-                        "\n\nNot: BStationIndex.db bulunamadı. Koordinatı dosyada olmayan " +
-                        "(eski tip) HTS kayıtları çözülemez.\nBeklenen konum: " + idxDb;
-                    MessageBox.Show("Konumlandırılabilir baz kaydı bulunamadı: " +
-                        Path.GetFileName(filePath) + extra, "Bilgi");
+                    string extra = haveIdx ? "" : Loc.tf("msg_idxdb_extra", idxDb);
+                    MessageBox.Show(Loc.t("msg_no_base_record") + Path.GetFileName(filePath) + extra, Loc.t("title_info"));
                     return;
                 }
 
@@ -760,16 +825,14 @@ namespace MapsApp
                 Cursor = Cursors.Default;
 
                 if (res.NoLocation > 0 && !haveIdx)
-                    MessageBox.Show(res.NoLocation + " kayıt konumlandırılamadı.\n\n" +
-                        "BStationIndex.db bulunamadı; eski tip (koordinatsız) HTS için gerekli.\n" +
-                        "Üretmek için: python tools\\build_index.py", "Uyarı",
+                    MessageBox.Show(Loc.tf("msg_no_location", res.NoLocation) + "\n\n" + Loc.t("msg_idxdb_needed") + Loc.t("msg_build_index"), Loc.t("title_warning"),
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception ex)
             {
                 Cursor = Cursors.Default;
-                lblStatus.Text = "HTS hatası: " + ex.Message;
-                MessageBox.Show("HTS okunamadı: " + ex.Message, "Hata",
+                lblStatus.Text = Loc.t("status_hts_error") + ex.Message;
+                MessageBox.Show(Loc.t("msg_hts_fail") + ex.Message, Loc.t("title_error"),
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -780,8 +843,8 @@ namespace MapsApp
         {
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Title = "KML veya KMZ Dosyası Seçin";
-                ofd.Filter = "KML/KMZ Dosyaları (*.kml,*.kmz)|*.kml;*.kmz|Tüm Dosyalar (*.*)|*.*";
+                ofd.Title = Loc.t("dlg_kml_title");
+                ofd.Filter = Loc.t("dlg_kml_filter");
                 ofd.Multiselect = true;
                 
                 if (ofd.ShowDialog() == DialogResult.OK)
@@ -798,7 +861,7 @@ namespace MapsApp
         {
             try
             {
-                lblStatus.Text = "Yükleniyor: " + Path.GetFileName(filePath);
+                lblStatus.Text = Loc.t("status_loading") + Path.GetFileName(filePath);
                 Cursor = Cursors.WaitCursor;
                 Application.DoEvents();
                 
@@ -808,7 +871,7 @@ namespace MapsApp
                     kmlContent = ExtractKmlFromKmz(filePath);
                     if (kmlContent == null)
                     {
-                        MessageBox.Show("KMZ içinde KML bulunamadı: " + Path.GetFileName(filePath), "Hata");
+                        MessageBox.Show(Loc.t("msg_no_kml_in_kmz") + Path.GetFileName(filePath), Loc.t("title_error"));
                         return;
                     }
                 }
@@ -820,7 +883,7 @@ namespace MapsApp
                 var points = ParseKmlPoints(kmlContent);
                 if (points.Count == 0)
                 {
-                    MessageBox.Show("Pin bulunamadı: " + Path.GetFileName(filePath), "Bilgi");
+                    MessageBox.Show(Loc.t("msg_no_pins") + Path.GetFileName(filePath), Loc.t("title_info"));
                     return;
                 }
                 
@@ -847,7 +910,7 @@ namespace MapsApp
             catch (Exception ex)
             {
                 Cursor = Cursors.Default;
-                lblStatus.Text = "Hata: " + ex.Message;
+                lblStatus.Text = Loc.t("status_error") + ex.Message;
             }
         }
         
@@ -857,7 +920,7 @@ namespace MapsApp
             UpdateTimeRange();
             RefreshLayerPanel();
             SendAllLayersToMap();
-            lblStatus.Text = layer.Name + " kaldırıldı.";
+            lblStatus.Text = layer.Name + Loc.t("status_removed");
         }
         
         private void RefreshLayerPanel()
@@ -921,7 +984,7 @@ namespace MapsApp
                 // Simge seçici (Damla Pin modunda katman bazında uygulanır)
                 var cmbIcon = new ComboBox();
                 cmbIcon.DropDownStyle = ComboBoxStyle.DropDownList;
-                cmbIcon.Items.AddRange(new string[] { "Damla", "Telefon", "Baz" });
+                cmbIcon.Items.AddRange(new string[] { Loc.t("icon_drop"), Loc.t("icon_phone"), Loc.t("icon_base") });
                 cmbIcon.Location = new Point(row.Width - 110, 6);
                 cmbIcon.Size = new Size(74, 24);
                 cmbIcon.Font = new Font("Segoe UI", 8);
@@ -981,7 +1044,7 @@ namespace MapsApp
                 isUpdatingSliders = false;
 
                 grpTime.Enabled = true;
-                lblTimeRange.Text = string.Format("Aralık: {0:dd.MM.yyyy HH:mm} - {1:dd.MM.yyyy HH:mm}", minDate, maxDate);
+                lblTimeRange.Text = Loc.tf("fmt_time_range", minDate, maxDate);
                 UpdateTimeLabels();
                 chkTimeFilter.Enabled = true;
             }
@@ -1065,8 +1128,8 @@ namespace MapsApp
         private void UpdateTimeLabels()
         {
             if (minDate == DateTime.MaxValue || maxDate == DateTime.MinValue) return;
-            lblTimeStart.Text = string.Format("Başlangıç: {0:dd.MM.yyyy HH:mm}", SliderToDate(timeSliderStart));
-            lblTimeEnd.Text = string.Format("Bitiş: {0:dd.MM.yyyy HH:mm}", SliderToDate(timeSliderEnd));
+            lblTimeStart.Text = Loc.tf("fmt_time_start", SliderToDate(timeSliderStart));
+            lblTimeEnd.Text = Loc.tf("fmt_time_end", SliderToDate(timeSliderEnd));
         }
 
         private void SendFilteredPoints()
@@ -1112,11 +1175,11 @@ namespace MapsApp
 
                 var msg = new { type = "load_layers", data = layersData };
                 webView.CoreWebView2.PostWebMessageAsJson(JsonConvert.SerializeObject(msg));
-                lblPinCount.Text = string.Format("Pin: {0}", total);
+                SetPinCount(total);
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Gönderim hatası: " + ex.Message;
+                lblStatus.Text = Loc.t("status_send_error") + ex.Message;
             }
         }
         
@@ -1161,13 +1224,13 @@ namespace MapsApp
                 webView.CoreWebView2.PostWebMessageAsJson(JsonConvert.SerializeObject(msg));
                 
                 int total = layers.Where(l => l.Visible).Sum(l => l.Points.Count);
-                lblPinCount.Text = string.Format("Pin: {0}", total);
+                SetPinCount(total);
                 
                 if (chkTimeFilter.Checked) SendFilteredPoints();
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "Gönderim hatası: " + ex.Message;
+                lblStatus.Text = Loc.t("status_send_error") + ex.Message;
             }
         }
         
@@ -1354,7 +1417,7 @@ namespace MapsApp
         private void ExaggerationSlider_ValueChanged(object sender, EventArgs e)
         {
             double exaggeration = exaggerationSlider.Value / 10.0;
-            lblExaggeration.Text = string.Format("Yükseklik abartma: {0:0.0}x", exaggeration);
+            lblExaggeration.Text = Loc.tf("fmt_exaggeration", exaggeration);
             if (chkTerrain.Checked)
                 SendTerrainExaggeration(exaggeration);
         }
@@ -1470,7 +1533,7 @@ namespace MapsApp
                 }
                 else if (data.type == "draw_complete")
                 {
-                    lblStatus.Text = string.Format("Çizim: {0:F2} km", (double)data.distanceKm);
+                    lblStatus.Text = Loc.tf("fmt_drawing_km", (double)data.distanceKm);
                 }
                 else if (data.type == "copy_text")
                 {
@@ -1480,10 +1543,10 @@ namespace MapsApp
                         if (!string.IsNullOrEmpty(txt))
                         {
                             Clipboard.SetText(txt);
-                            lblStatus.Text = "Panoya kopyalandı: " + txt;
+                            lblStatus.Text = Loc.t("status_copied") + txt;
                         }
                     }
-                    catch (Exception cx) { lblStatus.Text = "Kopyalama hatası: " + cx.Message; }
+                    catch (Exception cx) { lblStatus.Text = Loc.t("status_copy_error") + cx.Message; }
                 }
                 else if (data.type == "map_ready")
                 {
@@ -1498,10 +1561,8 @@ namespace MapsApp
         // OSM stil listesinde kalır; kullanıcı tek tıkla geri dönebilir.
         private void OnMapReady()
         {
-            if (auto3dApplied) return;
-            auto3dApplied = true;
-            if (!chkSat3D.Checked)
-                chkSat3D.Checked = true;
+            // 3D otomatik acma kapatildi: kullanici street map + English acilmasini istedi.
+            // 3D, chkSat3D kutusuyle manuel acilabilir.
         }
         
         private object GetCurrentStyle()
