@@ -54,6 +54,7 @@ namespace MapsApp
         private CheckBox chkSatBuildings;
         private int sat3DPrevStyleIdx = 0;      // Uydu 3D öncesi harita stili
         private bool sat3DPrevTerrain = false;  // Uydu 3D öncesi 3D Arazi durumu
+        private bool auto3dApplied = false;     // "3D'yi otomatik aç" yalnızca bir kez uygulansın
         private ComboBox cmbShadeTone;
         private TrackBar shadeDirSlider, shadeIntSlider;
         private Label lblShadeTone, lblShadeDir, lblShadeInt;
@@ -1484,8 +1485,23 @@ namespace MapsApp
                     }
                     catch (Exception cx) { lblStatus.Text = "Kopyalama hatası: " + cx.Message; }
                 }
+                else if (data.type == "map_ready")
+                {
+                    OnMapReady();
+                }
             }
             catch { }
+        }
+        
+        // "3D'yi otomatik aç": harita hazır olunca (JS 'map_ready' gönderir) Uydu 3D'yi bir kez etkinleştir.
+        // chkSat3D işaretlenir -> harita stili Esri Uydu olur + 3D Arazi açılır + pitch otomatik 45°'ye gider.
+        // OSM stil listesinde kalır; kullanıcı tek tıkla geri dönebilir.
+        private void OnMapReady()
+        {
+            if (auto3dApplied) return;
+            auto3dApplied = true;
+            if (!chkSat3D.Checked)
+                chkSat3D.Checked = true;
         }
         
         private object GetCurrentStyle()
