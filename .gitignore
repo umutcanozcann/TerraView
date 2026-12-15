@@ -20,3 +20,6 @@ WebView2Data.*_old_*/
 *.kml
 *.xlsx
 *.db
+
+# Yayın arşivleri (release asset olarak yüklenir, depoya girmez)
+*.zip

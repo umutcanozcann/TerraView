@@ -279,7 +279,7 @@
                     sources: {
                         'osm-tiles': {
                             type: 'raster',
-                            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                            tiles: ['https://tile.openstreetmap.de/{z}/{x}/{y}.png'],
                             tileSize: rasterTileSize,
                             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                         }
@@ -359,6 +359,8 @@
                 setupMessageListener();
                 updateAnnoPanel();
                 document.getElementById('overlay-info').textContent = 'Harita hazır. Dosya yükleyerek başlayın.';
+                // C# tarafı "3D'yi otomatik aç" için bu sinyali bekliyor (dinleyici hazırolduktan sonra)
+                notifyCSharp('map_ready', {});
             });
             
             // Escape = iptal
@@ -816,7 +818,7 @@
         // ==================== HARİTA STİLİ DEĞİŞTİRME ====================
         
         var mapStyles = [
-            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap' },
+            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap (DE)' },
             { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: '&copy; OpenTopoMap' },
             { name: 'Esri Uydu', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
             { name: 'Esri Sokak', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
