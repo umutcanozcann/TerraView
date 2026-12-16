@@ -72,7 +72,7 @@ namespace MapsApp
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "MapsApp", "language.txt");
+                    "TerraView", "language.txt");
             }
         }
 
@@ -104,7 +104,7 @@ namespace MapsApp
         static readonly Dictionary<string, string> TR = new Dictionary<string, string>
         {
             // ---- Genel ----
-            ["app_title"]        = "MapsApp - KML Harita Görüntüleyici",
+            ["app_title"]        = "TerraView - KML Harita Görüntüleyici",
             ["title_error"]      = "Hata",
             ["title_info"]       = "Bilgi",
             ["lang_label"]       = "Dil:",
@@ -270,7 +270,7 @@ namespace MapsApp
         static readonly Dictionary<string, string> EN = new Dictionary<string, string>
         {
             // ---- General ----
-            ["app_title"]        = "MapsApp - KML Map Viewer",
+            ["app_title"]        = "TerraView - KML Map Viewer",
             ["title_error"]      = "Error",
             ["title_info"]       = "Info",
             ["lang_label"]       = "Language:",
