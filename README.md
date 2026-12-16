@@ -1,20 +1,20 @@
-![MapsApp](docs/logo.png)
+![TerraView](docs/logo.png)
 
-# MapsApp
+# TerraView
 
 A **3D map viewer and geospatial-analysis toolkit** for Windows. Plot KML/KMZ
 data, import case coordinates, explore terrain relief and 3D buildings, draw
 routes and shapes, and run visibility analysis — line-of-sight, viewshed and
 terrain-aware sector coverage — on an interactive, multi-basemap map.
 
-MapsApp opens on a clean street map in English; a 3D satellite view with terrain
+TerraView (renamed from MapsApp in v1.3.0) opens on a clean street map in English; a 3D satellite view with terrain
 relief is one checkbox away whenever you need elevation and imagery. The sidebar
 is a modern dark panel of **collapsible sections** that stay out of the way
 until you need them.
 
 | | |
 |---|---|
-| **Latest release** | [v1.2.0](../../releases/tag/v1.2.0) — `MapsApp_1.2.0_Windows_x64.zip` |
+| **Latest release** | [v1.3.0](../../releases/tag/v1.3.0) — `TerraView_1.3.0_Windows_x64.zip` |
 | **Platform** | Windows 10 (1809+) / 11, x64, portable (no installer, no admin rights) |
 | **Interface** | English / Turkish, switched at runtime, remembered across restarts |
 
@@ -98,10 +98,10 @@ adjustable light direction.*
 
 ## Installation
 
-1. Download **`MapsApp_1.2.0_Windows_x64.zip`** from
+1. Download **`TerraView_1.3.0_Windows_x64.zip`** from
    [Releases](../../releases).
 2. Extract the ZIP to any folder.
-3. Run **`MapsApp.exe`**.
+3. Run **`TerraView.exe`**.
 
 The app is fully portable — everything it needs (WebView2 wrappers, SQLite, the
 map UI under `WebFiles/`) sits next to the executable.
@@ -109,7 +109,7 @@ map UI under `WebFiles/`) sits next to the executable.
 Verify the download:
 
 ```bat
-certutil -hashfile MapsApp_1.2.0_Windows_x64.zip SHA256
+certutil -hashfile TerraView_1.3.0_Windows_x64.zip SHA256
 ```
 
 ---
