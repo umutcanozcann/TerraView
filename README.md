@@ -1,39 +1,82 @@
 # MapsApp
 
 A **3D map viewer and geospatial-analysis toolkit** for Windows. Plot KML/KMZ
-data, import coordinates, explore terrain and 3D buildings, draw routes, and run
-visibility (viewshed / line-of-sight) analysis — all on an interactive,
-satellite-backed map.
+data, import case coordinates, explore terrain relief and 3D buildings, draw
+routes and shapes, and run visibility analysis — line-of-sight, viewshed and
+terrain-aware sector coverage — on an interactive, multi-basemap map.
 
-MapsApp opens **straight into a 3D satellite view** with terrain relief, so
-elevation and imagery are visible from the first second.
+MapsApp opens on a clean street map in English; a 3D satellite view with terrain
+relief is one checkbox away whenever you need elevation and imagery. The sidebar
+is a modern dark panel of **collapsible sections** that stay out of the way
+until you need them.
 
-> **Status:** portable Windows app. Download the ZIP from
-> [Releases](../../releases), extract, and run `MapsApp.exe`. No installer, no
-> admin rights.
+| | |
+|---|---|
+| **Latest release** | [v1.2.0](../../releases/tag/v1.2.0) — `MapsApp_1.2.0_Windows_x64.zip` |
+| **Platform** | Windows 10 (1809+) / 11, x64, portable (no installer, no admin rights) |
+| **Interface** | English / Turkish, switched at runtime, remembered across restarts |
+
+---
+
+## Screenshots
+
+![Terrain-aware sector coverage on 3D relief](docs/screenshots/sector-cones-3d.png)
+*Terrain-aware sector coverage on 3D relief: unobstructed sectors in green,
+obstructed ones in red.*
+
+![Sector Analysis controls](docs/screenshots/sector-panel.png)
+*Sector Analysis controls: auto-draw cones, sector range, antenna height and
+the terrain-obstacle (line-of-sight) option.*
+
+![2D topographic relief](docs/screenshots/topo-relief.png)
+*2D topographic relief (OpenTopoMap) for reading terrain without switching to 3D.*
+
+![3D terrain mode](docs/screenshots/terrain-3d.png)
+*3D terrain mode: relief with hillshade, elevation exaggeration and an
+adjustable light direction.*
+
+![Pins under sector cones](docs/screenshots/sector-cones-pins.png)
+*Imported pins and an incident marker under sector cones on 3D terrain.*
+
+![Drawn shapes over coverage](docs/screenshots/shape-coverage.png)
+*Drawn shapes with labels: coverage analysis around a marked observation area.*
 
 ---
 
 ## Features
 
-### 3D and terrain
-- **Auto-enabled 3D on launch** — satellite imagery, terrain relief and a tilted
-  (45°) camera, applied automatically once the map is ready.
-- **3D buildings** extruded from OpenStreetMap data.
-- **Hillshade, fog and elevation exaggeration** controls for realistic relief.
-- Satellite 3D view (Esri imagery + terrain) as a one-click mode.
+### Interface
+- **Modern dark sidebar** with six collapsible sections — Layers, Time Filter,
+  Map View, Drawing Style, 3D Terrain, Sector Analysis.
+- **Bilingual EN/TR** with a runtime language switch in the status bar; the
+  choice is saved and restored on restart.
+- Status bar with live pin count, coordinate readout and language selector.
 
 ### Mapping and data
-- **KML / KMZ import** with layered points, tracks and shapes.
+- **KML / KMZ import** with layered points, tracks and shapes; per-item
+  visibility and deletion in the Drawings list.
 - **UYAP HTS (`.xlsx`) coordinate import** — bring case coordinates straight in.
-- **Multiple basemaps:** OpenStreetMap, Esri Satellite, OpenTopoMap and more.
-- Point styling, filtering and per-layer visibility.
+- **13 basemaps**: OpenStreetMap, OpenTopoMap, Esri Satellite / Street / Topo /
+  Gray / NatGeo, CyclOSM, OSM Humanitarian, Wikimedia and the OpenFreeMap
+  vector styles (Liberty, Bright, Positron).
+- **Time filter** with a shift window for plotting data over time.
+- Point styling, pin styles and per-layer visibility.
+
+### 3D and terrain
+- **3D on demand**: satellite imagery, terrain relief and a tilted camera with
+  a single checkbox.
+- **3D buildings** extruded from OpenStreetMap data.
+- **Hillshade, fog and elevation exaggeration** controls; adjustable light
+  direction and shadow intensity for realistic relief.
+- Satellite 3D view (Esri imagery + terrain) as a one-click mode.
 
 ### Spatial analysis
 - **Route drawing** and distance measurement between points.
 - **Line-of-sight** and **viewshed (visibility)** analysis.
-- **Terrain-aware** sector and obstacle analysis for field planning.
-- Distance and area measurement tools.
+- **Terrain-aware sector coverage**: sector cones with range, antenna height
+  and an optional terrain-obstacle (line-of-sight) test; candidate directions
+  can be drawn as well.
+- **Shape drawing with labels** for annotating areas on the map.
 
 ---
 
@@ -53,7 +96,7 @@ elevation and imagery are visible from the first second.
 
 ## Installation
 
-1. Download **`MapsApp_1.0.0_Windows_x64.zip`** from
+1. Download **`MapsApp_1.2.0_Windows_x64.zip`** from
    [Releases](../../releases).
 2. Extract the ZIP to any folder.
 3. Run **`MapsApp.exe`**.
@@ -61,15 +104,27 @@ elevation and imagery are visible from the first second.
 The app is fully portable — everything it needs (WebView2 wrappers, SQLite, the
 map UI under `WebFiles/`) sits next to the executable.
 
+Verify the download:
+
+```bat
+certutil -hashfile MapsApp_1.2.0_Windows_x64.zip SHA256
+```
+
 ---
 
 ## Usage
 
-- **File → Open** — load a `.kml` / `.kmz` file or a UYAP HTS `.xlsx` sheet.
-- **Side panel** — toggle 3D terrain, satellite imagery and 3D buildings; switch
-  basemaps from the style dropdown.
-- **Tools panel** — draw routes, run viewshed / line-of-sight, and measure
-  distances and areas.
+- **Layers** — load `.kml` / `.kmz` files or UYAP HTS `.xlsx` sheets; toggle
+  each layer in the list.
+- **Time filter** — enable and set a range / shift window to plot data over time.
+- **Map View** — switch basemaps, toggle visible pins, auto-frame and
+  sun/moon light.
+- **Drawing Style** — line colour, width, type, opacity, arrowheads, pin style;
+  open Route Analysis.
+- **3D Terrain** — 3D relief, satellite 3D, 3D buildings, shade tone, light
+  direction and shadow intensity.
+- **Sector Analysis** — auto-draw sector cones, range, antenna height and the
+  terrain-obstacle option.
 
 ---
 
@@ -109,5 +164,4 @@ tiles are fetched from public tile servers. No telemetry, no accounts.
 
 ## License
 
-Proprietary — © HopeTech. All rights reserved. *(Add a license file if you intend
-to open-source this project.)*
+Proprietary — © HopeTech. All rights reserved.

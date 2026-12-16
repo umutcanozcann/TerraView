@@ -132,6 +132,10 @@ namespace MapsApp
 
             // ---- Görünüm ----
             ["grp_style"]        = "Görünüm",
+            ["sec_map_view"]     = "Harita ve Görünüm",
+            ["sec_drawing"]      = "Çizim Stili",
+            ["sec_3d_terrain"]   = "3D ve Arazi",
+            ["sec_sector"]       = "Sektör Analizi",
             ["lbl_map_style"]    = "Harita:",
             ["lbl_color"]        = "Çizgi Rengi:",
             ["lbl_weight"]       = "Kalınlık:",
@@ -294,6 +298,10 @@ namespace MapsApp
 
             // ---- Appearance ----
             ["grp_style"]        = "Appearance",
+            ["sec_map_view"]     = "Map & View",
+            ["sec_drawing"]      = "Drawing Style",
+            ["sec_3d_terrain"]   = "3D & Terrain",
+            ["sec_sector"]       = "Sector Analysis",
             ["lbl_map_style"]    = "Map:",
             ["lbl_color"]        = "Line color:",
             ["lbl_weight"]       = "Width:",
