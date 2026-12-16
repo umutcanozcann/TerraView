@@ -20,20 +20,21 @@ namespace MapsApp
         private Button btnAddHts;
         private Label lblFileInfo;
         
-        private GroupBox grpTime;
-        private TrackBar timeSliderStart, timeSliderEnd;
+        private CollapsibleSection grpTime;
+        private DarkSlider timeSliderStart, timeSliderEnd;
         private Label lblTimeRange, lblTimeStart, lblTimeEnd, lblStepWin;
         private CheckBox chkTimeFilter;
         private NumericUpDown numTimeStep;
         private Button btnStepBack, btnStepFwd;
         private bool isUpdatingSliders = false;
         
-        private GroupBox grpStyle;
+        private readonly List<CollapsibleSection> _sections = new List<CollapsibleSection>();
+        private int _sectionsTopY = 0;
         private Label lblColor;
         private Button btnColor;
         private NumericUpDown numWeight;
         private ComboBox cmbLineType;
-        private TrackBar opacitySlider;
+        private DarkSlider opacitySlider;
         private Label lblOpacityVal;
         private CheckBox chkArrowhead;
         private ComboBox cmbPinStyle;
@@ -41,12 +42,12 @@ namespace MapsApp
         private ComboBox cmbMapStyle;
         private CheckBox chkViewportFilter;
         private CheckBox chkAutoFrame;
-        private TrackBar exaggerationSlider;
+        private DarkSlider exaggerationSlider;
         private Label lblExaggeration;
         private CheckBox chkSunlight;
         private CheckBox chkAutoSectors;
         private CheckBox chkSectorsAll;
-        private TrackBar sectorRadiusSlider;
+        private DarkSlider sectorRadiusSlider;
         private Label lblSectorRadius;
         private CheckBox chkSectorTerrain;
         private NumericUpDown numAntennaH;
@@ -56,14 +57,14 @@ namespace MapsApp
         private bool sat3DPrevTerrain = false;  // Uydu 3D öncesi 3D Arazi durumu
         private bool auto3dApplied = false;     // "3D'yi otomatik aç" yalnızca bir kez uygulansın
         private ComboBox cmbShadeTone;
-        private TrackBar shadeDirSlider, shadeIntSlider;
+        private DarkSlider shadeDirSlider, shadeIntSlider;
         private Label lblShadeTone, lblShadeDir, lblShadeInt;
         private ToolStripStatusLabel lblLang;
         private ToolStripComboBox cmbLang;
         private int _pinCount = 0;
         static readonly string[] MapStyleKeys = {
             "style_osm", "style_opentopo", "style_esri_sat", "style_esri_street", "style_esri_topo",
-            "style_esri_gray", "style_esri_natgeo", "style_carto_light", "style_carto_dark", "style_carto_voyager",
+            "style_esri_gray", "style_esri_natgeo",
             "style_cyclosm", "style_osm_humanitarian", "style_wikimedia",
             "style_vector_liberty", "style_vector_bright", "style_vector_positron"
         };
@@ -96,7 +97,10 @@ namespace MapsApp
         {
             InitializeComponent();
             Loc.Changed += OnLanguageChanged;
+
             this.Load += MainForm_Load;
+
+
         }
         
         // ==================== UI BAŞLATMA ====================
@@ -119,514 +123,440 @@ namespace MapsApp
             controlPanel = new Panel();
             controlPanel.Width = 320;
             controlPanel.Dock = DockStyle.Right;
-            controlPanel.Padding = new Padding(10);
-            controlPanel.BackColor = Color.FromArgb(240, 240, 240);
+            controlPanel.Padding = new Padding(10, 8, 10, 8);
+            controlPanel.BackColor = Ui.PanelBg;
             controlPanel.AutoScroll = true;
-            
-            int yPos = 8;
+            // Cift tampon: acilip-kapanan bolumlerde yanip sonme/titreme + kismi
+            // boyama (bayat bosluk) olusumunu engeller
+            typeof(Control).GetProperty("DoubleBuffered",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                ?.SetValue(controlPanel, true, null);
+
             int ctrlHeight = 28;
-            int gap = 6;
             int fullWidth = 295;
-            
-            // --- Layer Yönetimi ---
-            var grpLayers = new GroupBox();
-            Loc.Reg(grpLayers, "grp_layers");
-            grpLayers.Location = new Point(5, yPos);
-            grpLayers.Size = new Size(fullWidth, 190);
-            
+
+            // --- Layer Yönetimi (modern katlanabilir bolum) ---
+            var secLayers = AddSection("grp_layers", true);
+            int tSy = 8;
             btnAddLayer = new Button();
             Loc.Reg(btnAddLayer, "btn_add_kml");
-            btnAddLayer.Location = new Point(8, 20);
-            btnAddLayer.Size = new Size((fullWidth - 26) / 2, 30);
+            btnAddLayer.Location = new Point(8, tSy); btnAddLayer.Size = new Size((fullWidth - 26) / 2, 30);
             btnAddLayer.Click += BtnAddLayer_Click;
-
+            Ui.Btn(btnAddLayer);
             btnAddHts = new Button();
             Loc.Reg(btnAddHts, "btn_add_hts");
-            btnAddHts.Location = new Point(8 + (fullWidth - 26) / 2 + 4, 20);
-            btnAddHts.Size = new Size((fullWidth - 26) / 2, 30);
+            btnAddHts.Location = new Point(8 + (fullWidth - 26) / 2 + 4, tSy); btnAddHts.Size = new Size((fullWidth - 26) / 2, 30);
             btnAddHts.Click += BtnAddHts_Click;
-
+            Ui.Btn(btnAddHts);
+            tSy += 34;
             layerListPanel = new Panel();
-            layerListPanel.Location = new Point(8, 55);
-            layerListPanel.Size = new Size(fullWidth - 22, 125);
+            layerListPanel.Location = new Point(8, tSy); layerListPanel.Size = new Size(fullWidth - 22, 120);
             layerListPanel.AutoScroll = true;
-            layerListPanel.BorderStyle = BorderStyle.FixedSingle;
-            layerListPanel.BackColor = Color.White;
-            
-            grpLayers.Controls.Add(btnAddLayer);
-            grpLayers.Controls.Add(btnAddHts);
-            grpLayers.Controls.Add(layerListPanel);
-            yPos += grpLayers.Height + gap;
-            
-            // --- Zaman Filtresi ---
-            grpTime = new GroupBox();
-            Loc.Reg(grpTime, "grp_time");
-            grpTime.Location = new Point(5, yPos);
-            grpTime.Size = new Size(fullWidth, 222);
-            grpTime.Enabled = false;
+            Ui.ListPanel(layerListPanel);
+            tSy += 124;
+            secLayers.Content.Controls.Add(btnAddLayer);
+            secLayers.Content.Controls.Add(btnAddHts);
+            secLayers.Content.Controls.Add(layerListPanel);
+            secLayers.SetContentHeight(tSy + 4);
 
+            // --- Zaman Filtresi (modern katlanabilir; zaman verisi gelene kadar pasif) ---
+            grpTime = AddSection("grp_time", true);
+            grpTime.Enabled = false;
+            tSy = 8;
             chkTimeFilter = new CheckBox();
             Loc.Reg(chkTimeFilter, "chk_time_filter");
-            chkTimeFilter.Location = new Point(10, 20);
-            chkTimeFilter.Size = new Size(fullWidth - 20, 22);
+            chkTimeFilter.Location = new Point(10, tSy); chkTimeFilter.Size = new Size(fullWidth - 20, 22);
             chkTimeFilter.CheckedChanged += ChkTimeFilter_Changed;
-
+            Ui.Chk(chkTimeFilter);
+            tSy += 26;
             lblTimeRange = new Label();
             Loc.Reg(lblTimeRange, "lbl_time_range");
-            lblTimeRange.Location = new Point(10, 44);
-            lblTimeRange.Size = new Size(270, 14);
+            lblTimeRange.Location = new Point(10, tSy); lblTimeRange.Size = new Size(270, 14);
             lblTimeRange.Font = new Font("Segoe UI", 7);
-
+            Ui.Lbl(lblTimeRange);
+            tSy += 16;
             lblTimeStart = new Label();
             Loc.Reg(lblTimeStart, "lbl_time_start");
-            lblTimeStart.Location = new Point(10, 62);
-            lblTimeStart.Size = new Size(270, 14);
+            lblTimeStart.Location = new Point(10, tSy); lblTimeStart.Size = new Size(270, 14);
             lblTimeStart.Font = new Font("Segoe UI", 7);
-
-            timeSliderStart = new TrackBar();
-            timeSliderStart.Location = new Point(6, 78);
-            timeSliderStart.Size = new Size(fullWidth - 20, 40);
-            timeSliderStart.Minimum = 0;
-            timeSliderStart.Maximum = 100;
-            timeSliderStart.Value = 0;
+            Ui.Lbl(lblTimeStart);
+            tSy += 18;
+            timeSliderStart = new DarkSlider();
+            timeSliderStart.Location = new Point(6, tSy); timeSliderStart.Size = new Size(fullWidth - 20, 34);
+            timeSliderStart.Minimum = 0; timeSliderStart.Maximum = 100; timeSliderStart.Value = 0;
             timeSliderStart.TickFrequency = 10;
             timeSliderStart.ValueChanged += TimeSlider_ValueChanged;
-
+            tSy += 40;
             lblTimeEnd = new Label();
             Loc.Reg(lblTimeEnd, "lbl_time_end");
-            lblTimeEnd.Location = new Point(10, 120);
-            lblTimeEnd.Size = new Size(270, 14);
+            lblTimeEnd.Location = new Point(10, tSy); lblTimeEnd.Size = new Size(270, 14);
             lblTimeEnd.Font = new Font("Segoe UI", 7);
-
-            timeSliderEnd = new TrackBar();
-            timeSliderEnd.Location = new Point(6, 136);
-            timeSliderEnd.Size = new Size(fullWidth - 20, 40);
-            timeSliderEnd.Minimum = 0;
-            timeSliderEnd.Maximum = 100;
-            timeSliderEnd.Value = 100;
+            Ui.Lbl(lblTimeEnd);
+            tSy += 16;
+            timeSliderEnd = new DarkSlider();
+            timeSliderEnd.Location = new Point(6, tSy); timeSliderEnd.Size = new Size(fullWidth - 20, 34);
+            timeSliderEnd.Minimum = 0; timeSliderEnd.Maximum = 100; timeSliderEnd.Value = 100;
             timeSliderEnd.TickFrequency = 10;
             timeSliderEnd.ValueChanged += TimeSlider_ValueChanged;
-
-            // Pencereyi kaydırma: seçili aralığı genişliğini koruyarak adım adım ileri/geri taşı
+            tSy += 40;
             lblStepWin = new Label();
             Loc.Reg(lblStepWin, "lbl_step_win");
-            lblStepWin.Location = new Point(10, 184);
-            lblStepWin.Size = new Size(105, 22);
+            lblStepWin.Location = new Point(10, tSy); lblStepWin.Size = new Size(105, 22);
             lblStepWin.TextAlign = ContentAlignment.MiddleLeft;
-
+            Ui.Lbl(lblStepWin);
             btnStepBack = new Button();
             Loc.Reg(btnStepBack, "btn_step_back");
-            btnStepBack.Location = new Point(118, 182);
-            btnStepBack.Size = new Size(34, 24);
+            btnStepBack.Location = new Point(118, tSy - 2); btnStepBack.Size = new Size(34, 24);
             btnStepBack.Click += (s, e) => ShiftWindow(-(int)numTimeStep.Value);
-
+            Ui.Btn(btnStepBack);
             numTimeStep = new NumericUpDown();
-            numTimeStep.Location = new Point(155, 183);
-            numTimeStep.Size = new Size(58, 24);
-            numTimeStep.Minimum = 1;
-            numTimeStep.Maximum = 1440;
-            numTimeStep.Value = 15;
-
+            numTimeStep.Location = new Point(155, tSy - 1); numTimeStep.Size = new Size(58, 24);
+            numTimeStep.Minimum = 1; numTimeStep.Maximum = 1440; numTimeStep.Value = 15;
+            Ui.Num(numTimeStep);
             var lblStepUnit = new Label();
             Loc.Reg(lblStepUnit, "lbl_step_unit");
-            lblStepUnit.Location = new Point(215, 184);
-            lblStepUnit.Size = new Size(20, 22);
+            lblStepUnit.Location = new Point(215, tSy); lblStepUnit.Size = new Size(20, 22);
             lblStepUnit.TextAlign = ContentAlignment.MiddleLeft;
-
+            Ui.Lbl(lblStepUnit);
             btnStepFwd = new Button();
             Loc.Reg(btnStepFwd, "btn_step_fwd");
-            btnStepFwd.Location = new Point(238, 182);
-            btnStepFwd.Size = new Size(34, 24);
+            btnStepFwd.Location = new Point(238, tSy - 2); btnStepFwd.Size = new Size(34, 24);
             btnStepFwd.Click += (s, e) => ShiftWindow((int)numTimeStep.Value);
+            Ui.Btn(btnStepFwd);
+            tSy += 28;
+            grpTime.Content.Controls.Add(chkTimeFilter);
+            grpTime.Content.Controls.Add(lblTimeRange);
+            grpTime.Content.Controls.Add(lblTimeStart);
+            grpTime.Content.Controls.Add(timeSliderStart);
+            grpTime.Content.Controls.Add(lblTimeEnd);
+            grpTime.Content.Controls.Add(timeSliderEnd);
+            grpTime.Content.Controls.Add(lblStepWin);
+            grpTime.Content.Controls.Add(btnStepBack);
+            grpTime.Content.Controls.Add(numTimeStep);
+            grpTime.Content.Controls.Add(lblStepUnit);
+            grpTime.Content.Controls.Add(btnStepFwd);
+            grpTime.SetContentHeight(tSy + 4);
 
-            grpTime.Controls.Add(chkTimeFilter);
-            grpTime.Controls.Add(lblTimeRange);
-            grpTime.Controls.Add(lblTimeStart);
-            grpTime.Controls.Add(timeSliderStart);
-            grpTime.Controls.Add(lblTimeEnd);
-            grpTime.Controls.Add(timeSliderEnd);
-            grpTime.Controls.Add(lblStepWin);
-            grpTime.Controls.Add(btnStepBack);
-            grpTime.Controls.Add(numTimeStep);
-            grpTime.Controls.Add(lblStepUnit);
-            grpTime.Controls.Add(btnStepFwd);
-            yPos += grpTime.Height + gap;
-            
-            // --- Çizim & Görünüm Stili ---
-            grpStyle = new GroupBox();
-            Loc.Reg(grpStyle, "grp_style");
-            grpStyle.Location = new Point(5, yPos);
-            grpStyle.Size = new Size(fullWidth, 200);
-            
-            int sy = 22;
-            
-            // Harita Stili
+
+            // ============ KATLANABİLİR BÖLÜMLER (eski grpStyle yerine) ============
+            _sectionsTopY = 8;
+
+            // ---- Bölüm 1: Harita ve Görünüm ----
+            var secMap = AddSection("sec_map_view", true);
+            int sy = 8;
             var lblMapSt = new Label();
             Loc.Reg(lblMapSt, "lbl_map_style");
-            lblMapSt.Location = new Point(10, sy);
-            lblMapSt.Size = new Size(50, ctrlHeight);
-            lblMapSt.TextAlign = ContentAlignment.MiddleLeft;
-            
+            lblMapSt.Location = new Point(8, sy + 4); lblMapSt.Size = new Size(76, 20);
+            lblMapSt.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblMapSt);
             cmbMapStyle = new ComboBox();
-            cmbMapStyle.Location = new Point(65, sy);
-            cmbMapStyle.Size = new Size(210, ctrlHeight);
+            cmbMapStyle.Location = new Point(86, sy); cmbMapStyle.Size = new Size(195, ctrlHeight);
             cmbMapStyle.DropDownStyle = ComboBoxStyle.DropDownList;
             PopulateCombo(cmbMapStyle, MapStyleKeys);
             cmbMapStyle.SelectedIndex = 0;
             cmbMapStyle.SelectedIndexChanged += CmbMapStyle_Changed;
-            sy += ctrlHeight + gap + 4;
-            
-            // Renk (çizim için)
+            Ui.Cmb(cmbMapStyle);
+            sy += 32;
+
+            chkViewportFilter = new CheckBox();
+            Loc.Reg(chkViewportFilter, "chk_viewport");
+            chkViewportFilter.Location = new Point(8, sy); chkViewportFilter.Size = new Size(270, 24);
+            chkViewportFilter.Checked = false;
+            chkViewportFilter.CheckedChanged += ChkViewportFilter_CheckedChanged;
+            Ui.Chk(chkViewportFilter);
+            sy += 26;
+
+            chkAutoFrame = new CheckBox();
+            Loc.Reg(chkAutoFrame, "chk_auto_frame");
+            chkAutoFrame.Location = new Point(8, sy); chkAutoFrame.Size = new Size(270, 24);
+            chkAutoFrame.Checked = true;
+            chkAutoFrame.CheckedChanged += (s, e) => SendAutoFrameToggle(chkAutoFrame.Checked);
+            Ui.Chk(chkAutoFrame);
+            sy += 26;
+
+            chkSunlight = new CheckBox();
+            Loc.Reg(chkSunlight, "chk_sunlight");
+            chkSunlight.Location = new Point(8, sy); chkSunlight.Size = new Size(270, 24);
+            chkSunlight.Checked = false;
+            chkSunlight.CheckedChanged += ChkSunlight_CheckedChanged;
+            Ui.Chk(chkSunlight);
+            sy += 28;
+            secMap.Content.Controls.Add(lblMapSt);
+            secMap.Content.Controls.Add(cmbMapStyle);
+            secMap.Content.Controls.Add(chkViewportFilter);
+            secMap.Content.Controls.Add(chkAutoFrame);
+            secMap.Content.Controls.Add(chkSunlight);
+            secMap.SetContentHeight(sy + 4);
+
+            // ---- Bölüm 2: Çizim Stili ----
+            var secDraw = AddSection("sec_drawing", true);
+            sy = 8;
             var lblCol = new Label();
             Loc.Reg(lblCol, "lbl_color");
-            lblCol.Location = new Point(10, sy);
-            lblCol.Size = new Size(70, ctrlHeight);
-            lblCol.TextAlign = ContentAlignment.MiddleLeft;
-            
+            lblCol.Location = new Point(8, sy + 4); lblCol.Size = new Size(76, 20);
+            lblCol.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblCol);
             btnColor = new Button();
             btnColor.Text = "";
             btnColor.BackColor = Color.FromArgb(255, 51, 0);
-            btnColor.Location = new Point(85, sy);
-            btnColor.Size = new Size(40, ctrlHeight);
+            btnColor.Location = new Point(86, sy); btnColor.Size = new Size(40, ctrlHeight);
             btnColor.Click += BtnColor_Click;
-            
+            btnColor.FlatStyle = FlatStyle.Flat;
             lblColor = new Label();
             lblColor.Text = "#FF3300";
-            lblColor.Location = new Point(130, sy);
-            lblColor.Size = new Size(60, ctrlHeight);
-            lblColor.TextAlign = ContentAlignment.MiddleLeft;
-            sy += ctrlHeight + gap;
-            
-            // Kalınlık
+            lblColor.Location = new Point(132, sy + 4); lblColor.Size = new Size(70, 20);
+            lblColor.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblColor);
+            sy += 32;
+
             var lblW = new Label();
             Loc.Reg(lblW, "lbl_weight");
-            lblW.Location = new Point(10, sy);
-            lblW.Size = new Size(60, ctrlHeight);
-            lblW.TextAlign = ContentAlignment.MiddleLeft;
-            
+            lblW.Location = new Point(8, sy + 4); lblW.Size = new Size(76, 20);
+            lblW.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblW);
             numWeight = new NumericUpDown();
-            numWeight.Location = new Point(75, sy);
-            numWeight.Size = new Size(60, ctrlHeight);
-            numWeight.Minimum = 1;
-            numWeight.Maximum = 20;
-            numWeight.Value = 4;
+            numWeight.Location = new Point(86, sy); numWeight.Size = new Size(60, ctrlHeight);
+            numWeight.Minimum = 1; numWeight.Maximum = 20; numWeight.Value = 4;
             numWeight.ValueChanged += OnStyleChanged;
-            sy += ctrlHeight + gap;
-            
-            // Çizgi tipi
+            Ui.Num(numWeight);
+            sy += 32;
+
             var lblType = new Label();
             Loc.Reg(lblType, "lbl_type");
-            lblType.Location = new Point(10, sy);
-            lblType.Size = new Size(35, ctrlHeight);
-            lblType.TextAlign = ContentAlignment.MiddleLeft;
-            
+            lblType.Location = new Point(8, sy + 4); lblType.Size = new Size(76, 20);
+            lblType.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblType);
             cmbLineType = new ComboBox();
-            cmbLineType.Location = new Point(50, sy);
-            cmbLineType.Size = new Size(100, ctrlHeight);
+            cmbLineType.Location = new Point(86, sy); cmbLineType.Size = new Size(120, ctrlHeight);
             cmbLineType.DropDownStyle = ComboBoxStyle.DropDownList;
             PopulateCombo(cmbLineType, LineTypeKeys);
             cmbLineType.SelectedIndex = 0;
             cmbLineType.SelectedIndexChanged += OnStyleChanged;
-            sy += ctrlHeight + gap;
-            
-            // Opaklık
+            Ui.Cmb(cmbLineType);
+            sy += 32;
+
             var lblOp = new Label();
             Loc.Reg(lblOp, "lbl_opacity");
-            lblOp.Location = new Point(10, sy);
-            lblOp.Size = new Size(55, ctrlHeight);
-            lblOp.TextAlign = ContentAlignment.MiddleLeft;
-            
-            opacitySlider = new TrackBar();
-            opacitySlider.Location = new Point(70, sy - 2);
-            opacitySlider.Size = new Size(120, 30);
-            opacitySlider.Minimum = 10;
-            opacitySlider.Maximum = 100;
-            opacitySlider.Value = 80;
+            lblOp.Location = new Point(8, sy + 4); lblOp.Size = new Size(76, 20);
+            lblOp.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblOp);
+            opacitySlider = new DarkSlider();
+            opacitySlider.Location = new Point(86, sy); opacitySlider.Size = new Size(140, 28);
+            opacitySlider.Minimum = 10; opacitySlider.Maximum = 100; opacitySlider.Value = 80;
             opacitySlider.TickFrequency = 10;
             opacitySlider.ValueChanged += OnStyleChanged;
-            
             lblOpacityVal = new Label();
             lblOpacityVal.Text = "80%";
-            lblOpacityVal.Location = new Point(195, sy);
-            lblOpacityVal.Size = new Size(40, ctrlHeight);
-            lblOpacityVal.TextAlign = ContentAlignment.MiddleLeft;
-            sy += ctrlHeight + gap + 4;
-            
-            // Ok ucu + Pin Stili yan yana
+            lblOpacityVal.Location = new Point(232, sy + 4); lblOpacityVal.Size = new Size(45, 20);
+            lblOpacityVal.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblOpacityVal);
+            sy += 32;
+
             chkArrowhead = new CheckBox();
             Loc.Reg(chkArrowhead, "chk_arrowhead");
-            chkArrowhead.Location = new Point(10, sy);
-            chkArrowhead.Size = new Size(80, ctrlHeight);
+            chkArrowhead.Location = new Point(8, sy); chkArrowhead.Size = new Size(120, 24);
             chkArrowhead.Checked = true;
             chkArrowhead.CheckedChanged += OnStyleChanged;
-            
+            Ui.Chk(chkArrowhead);
             var lblPinSt = new Label();
             Loc.Reg(lblPinSt, "lbl_pin_style");
-            lblPinSt.Location = new Point(95, sy);
-            lblPinSt.Size = new Size(30, ctrlHeight);
-            lblPinSt.TextAlign = ContentAlignment.MiddleLeft;
-            
+            lblPinSt.Location = new Point(130, sy + 2); lblPinSt.Size = new Size(50, 20);
+            lblPinSt.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblPinSt);
             cmbPinStyle = new ComboBox();
-            cmbPinStyle.Location = new Point(130, sy);
-            cmbPinStyle.Size = new Size(120, ctrlHeight);
+            cmbPinStyle.Location = new Point(182, sy); cmbPinStyle.Size = new Size(99, ctrlHeight);
             cmbPinStyle.DropDownStyle = ComboBoxStyle.DropDownList;
             PopulateCombo(cmbPinStyle, PinStyleKeys);
             cmbPinStyle.SelectedIndex = 0;
             cmbPinStyle.SelectedIndexChanged += OnPinStyleChanged;
-            sy += ctrlHeight + gap;
-            
-            // 3D Arazi + Viewport yan yana
+            Ui.Cmb(cmbPinStyle);
+            sy += 30;
+
+            var btnRoute = new Button();
+            Loc.Reg(btnRoute, "btn_route");
+            btnRoute.Location = new Point(8, sy); btnRoute.Size = new Size(273, 30);
+            btnRoute.Click += BtnRoute_Click;
+            Ui.Prim(btnRoute);
+            sy += 34;
+            secDraw.Content.Controls.Add(lblCol);
+            secDraw.Content.Controls.Add(btnColor);
+            secDraw.Content.Controls.Add(lblColor);
+            secDraw.Content.Controls.Add(lblW);
+            secDraw.Content.Controls.Add(numWeight);
+            secDraw.Content.Controls.Add(lblType);
+            secDraw.Content.Controls.Add(cmbLineType);
+            secDraw.Content.Controls.Add(lblOp);
+            secDraw.Content.Controls.Add(opacitySlider);
+            secDraw.Content.Controls.Add(lblOpacityVal);
+            secDraw.Content.Controls.Add(chkArrowhead);
+            secDraw.Content.Controls.Add(lblPinSt);
+            secDraw.Content.Controls.Add(cmbPinStyle);
+            secDraw.Content.Controls.Add(btnRoute);
+            secDraw.SetContentHeight(sy + 4);
+
+            // ---- Bölüm 3: 3D ve Arazi ----
+            var sec3d = AddSection("sec_3d_terrain", false);
+            sy = 8;
             chkTerrain = new CheckBox();
             Loc.Reg(chkTerrain, "chk_terrain");
-            chkTerrain.Location = new Point(10, sy);
-            chkTerrain.Size = new Size(80, ctrlHeight);
+            chkTerrain.Location = new Point(8, sy); chkTerrain.Size = new Size(270, 24);
             chkTerrain.Checked = false;
             chkTerrain.CheckedChanged += ChkTerrain_CheckedChanged;
-            
-            chkViewportFilter = new CheckBox();
-            Loc.Reg(chkViewportFilter, "chk_viewport");
-            chkViewportFilter.Location = new Point(95, sy);
-            chkViewportFilter.Size = new Size(130, ctrlHeight);
-            chkViewportFilter.Checked = false;
-            chkViewportFilter.CheckedChanged += ChkViewportFilter_CheckedChanged;
-            sy += ctrlHeight + gap;
-
-            // Yeni veri/çizimde haritayı tüm pinlere göre otomatik çerçevele (varsayılan açık)
-            chkAutoFrame = new CheckBox();
-            Loc.Reg(chkAutoFrame, "chk_auto_frame");
-            chkAutoFrame.Location = new Point(10, sy);
-            chkAutoFrame.Size = new Size(fullWidth - 25, ctrlHeight);
-            chkAutoFrame.Checked = true;
-            chkAutoFrame.CheckedChanged += (s, e) => SendAutoFrameToggle(chkAutoFrame.Checked);
-            sy += ctrlHeight + gap;
-
-            // Arazi yükseklik abartma kaydırıcısı (yalnızca 3D Arazi açıkken anlamlı)
-            lblExaggeration = new Label();
-            lblExaggeration.Text = Loc.tf("fmt_exaggeration", 1.0);
-            lblExaggeration.Location = new Point(10, sy + 4);
-            lblExaggeration.Size = new Size(150, ctrlHeight);
-            lblExaggeration.Enabled = false;
-
-            exaggerationSlider = new TrackBar();
-            exaggerationSlider.Location = new Point(160, sy - 2);
-            exaggerationSlider.Size = new Size(fullWidth - 175, 40);
-            exaggerationSlider.Minimum = 0;   // 0.0x (düz)
-            exaggerationSlider.Maximum = 30;  // 3.0x
-            exaggerationSlider.Value = 10;    // 1.0x = gerçek ölçek
-            exaggerationSlider.TickFrequency = 5;
-            exaggerationSlider.Enabled = false;
-            exaggerationSlider.ValueChanged += ExaggerationSlider_ValueChanged;
-            sy += 44;
-
-            // Gerçek zamanlı astronomik ışık: gölge yönü Güneş'in (gece Ay'ın) o anki konumundan
-            chkSunlight = new CheckBox();
-            Loc.Reg(chkSunlight, "chk_sunlight");
-            chkSunlight.Location = new Point(10, sy);
-            chkSunlight.Size = new Size(fullWidth - 25, 22);
-            chkSunlight.Checked = false;
-            chkSunlight.CheckedChanged += ChkSunlight_CheckedChanged;
+            Ui.Chk(chkTerrain);
             sy += 26;
 
-            // Sektör konileri: otomatik çizim + menzil (kırsalda kule menzili çok daha uzun)
+            lblExaggeration = new Label();
+            lblExaggeration.Text = Loc.tf("fmt_exaggeration", 1.0);
+            lblExaggeration.Location = new Point(8, sy + 4); lblExaggeration.Size = new Size(150, 20);
+            lblExaggeration.Enabled = false; Ui.Lbl(lblExaggeration);
+            exaggerationSlider = new DarkSlider();
+            exaggerationSlider.Location = new Point(160, sy); exaggerationSlider.Size = new Size(121, 28);
+            exaggerationSlider.Minimum = 0; exaggerationSlider.Maximum = 30; exaggerationSlider.Value = 10;
+            exaggerationSlider.TickFrequency = 5; exaggerationSlider.Enabled = false;
+            exaggerationSlider.ValueChanged += ExaggerationSlider_ValueChanged;
+            sy += 32;
+
+            chkSat3D = new CheckBox();
+            Loc.Reg(chkSat3D, "chk_sat3d");
+            chkSat3D.Location = new Point(8, sy); chkSat3D.Size = new Size(270, 24);
+            chkSat3D.Checked = false;
+            chkSat3D.CheckedChanged += ChkSat3D_CheckedChanged;
+            Ui.Chk(chkSat3D);
+            sy += 26;
+
+            chkSatBuildings = new CheckBox();
+            Loc.Reg(chkSatBuildings, "chk_sat_buildings");
+            chkSatBuildings.Location = new Point(8, sy); chkSatBuildings.Size = new Size(270, 24);
+            chkSatBuildings.Checked = false;
+            chkSatBuildings.CheckedChanged += (s, e) => SendSatBuildingsToggle(chkSatBuildings.Checked);
+            Ui.Chk(chkSatBuildings);
+            sy += 26;
+
+            lblShadeTone = new Label();
+            Loc.Reg(lblShadeTone, "lbl_shade_tone");
+            lblShadeTone.Location = new Point(8, sy + 4); lblShadeTone.Size = new Size(90, 20);
+            lblShadeTone.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblShadeTone);
+            cmbShadeTone = new ComboBox();
+            cmbShadeTone.Location = new Point(100, sy); cmbShadeTone.Size = new Size(181, ctrlHeight);
+            cmbShadeTone.DropDownStyle = ComboBoxStyle.DropDownList;
+            PopulateCombo(cmbShadeTone, ShadeToneKeys);
+            cmbShadeTone.SelectedIndex = 0;
+            cmbShadeTone.SelectedIndexChanged += (s, e) => SendHillshadeStyle();
+            Ui.Cmb(cmbShadeTone);
+            sy += 32;
+
+            lblShadeDir = new Label();
+            lblShadeDir.Text = Loc.tf("fmt_light_dir", 335);
+            lblShadeDir.Location = new Point(8, sy + 4); lblShadeDir.Size = new Size(100, 20);
+            lblShadeDir.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblShadeDir);
+            shadeDirSlider = new DarkSlider();
+            shadeDirSlider.Location = new Point(110, sy); shadeDirSlider.Size = new Size(121, 28);
+            shadeDirSlider.Minimum = 0; shadeDirSlider.Maximum = 359; shadeDirSlider.Value = 335;
+            shadeDirSlider.TickFrequency = 45;
+            shadeDirSlider.ValueChanged += (s, e) => {
+                lblShadeDir.Text = Loc.tf("fmt_light_dir", shadeDirSlider.Value);
+                SendHillshadeStyle();
+            };
+            sy += 32;
+
+            lblShadeInt = new Label();
+            lblShadeInt.Text = Loc.tf("fmt_shadow_int", 50);
+            lblShadeInt.Location = new Point(8, sy + 4); lblShadeInt.Size = new Size(100, 20);
+            lblShadeInt.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblShadeInt);
+            shadeIntSlider = new DarkSlider();
+            shadeIntSlider.Location = new Point(110, sy); shadeIntSlider.Size = new Size(121, 28);
+            shadeIntSlider.Minimum = 5; shadeIntSlider.Maximum = 100; shadeIntSlider.Value = 50;
+            shadeIntSlider.TickFrequency = 10;
+            shadeIntSlider.ValueChanged += (s, e) => {
+                lblShadeInt.Text = Loc.tf("fmt_shadow_int", shadeIntSlider.Value);
+                SendHillshadeStyle();
+            };
+            sy += 32;
+            sec3d.Content.Controls.Add(chkTerrain);
+            sec3d.Content.Controls.Add(lblExaggeration);
+            sec3d.Content.Controls.Add(exaggerationSlider);
+            sec3d.Content.Controls.Add(chkSat3D);
+            sec3d.Content.Controls.Add(chkSatBuildings);
+            sec3d.Content.Controls.Add(lblShadeTone);
+            sec3d.Content.Controls.Add(cmbShadeTone);
+            sec3d.Content.Controls.Add(lblShadeDir);
+            sec3d.Content.Controls.Add(shadeDirSlider);
+            sec3d.Content.Controls.Add(lblShadeInt);
+            sec3d.Content.Controls.Add(shadeIntSlider);
+            sec3d.SetContentHeight(sy + 4);
+
+            // ---- Bölüm 4: Sektör Analizi ----
+            var secSector = AddSection("sec_sector", false);
+            sy = 8;
             chkAutoSectors = new CheckBox();
             Loc.Reg(chkAutoSectors, "chk_auto_sectors");
-            chkAutoSectors.Location = new Point(10, sy);
-            chkAutoSectors.Size = new Size(fullWidth - 25, 22);
+            chkAutoSectors.Location = new Point(8, sy); chkAutoSectors.Size = new Size(270, 24);
             chkAutoSectors.Checked = false;
             chkAutoSectors.CheckedChanged += (s, e) => {
                 sectorRadiusSlider.Enabled = true;
                 SendJs("toggle_auto_sectors", new { enabled = chkAutoSectors.Checked });
             };
-            sy += 24;
+            Ui.Chk(chkAutoSectors);
+            sy += 26;
 
-            // Azimutu kayıtlı olmayan hücreler varsayılan olarak çizilmez (harita kapanmasın).
-            // Bu kutu, onları da aday koni/daire olarak göstermeyi açar.
             chkSectorsAll = new CheckBox();
             Loc.Reg(chkSectorsAll, "chk_sectors_all");
-            chkSectorsAll.Location = new Point(24, sy);
-            chkSectorsAll.Size = new Size(fullWidth - 39, 22);
+            chkSectorsAll.Location = new Point(20, sy); chkSectorsAll.Size = new Size(258, 24);
             chkSectorsAll.Checked = false;
             chkSectorsAll.CheckedChanged += (s, e) =>
                 SendJs("toggle_sectors_all", new { enabled = chkSectorsAll.Checked });
-            sy += 24;
+            Ui.Chk(chkSectorsAll);
+            sy += 26;
 
             lblSectorRadius = new Label();
             lblSectorRadius.Text = Loc.tf("fmt_sector_range", 2.0);
-            lblSectorRadius.Location = new Point(10, sy + 4);
-            lblSectorRadius.Size = new Size(130, ctrlHeight);
-            lblSectorRadius.TextAlign = ContentAlignment.MiddleLeft;
-
-            sectorRadiusSlider = new TrackBar();
-            sectorRadiusSlider.Location = new Point(140, sy - 2);
-            sectorRadiusSlider.Size = new Size(fullWidth - 155, 40);
-            sectorRadiusSlider.Minimum = 2;    // 0.2 km
-            sectorRadiusSlider.Maximum = 200;  // 20 km
-            sectorRadiusSlider.Value = 20;     // 2.0 km
+            lblSectorRadius.Location = new Point(8, sy + 4); lblSectorRadius.Size = new Size(120, 20);
+            lblSectorRadius.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblSectorRadius);
+            sectorRadiusSlider = new DarkSlider();
+            sectorRadiusSlider.Location = new Point(130, sy); sectorRadiusSlider.Size = new Size(101, 28);
+            sectorRadiusSlider.Minimum = 2; sectorRadiusSlider.Maximum = 200; sectorRadiusSlider.Value = 20;
             sectorRadiusSlider.TickFrequency = 20;
             sectorRadiusSlider.ValueChanged += (s, e) => {
                 double km = sectorRadiusSlider.Value / 10.0;
                 lblSectorRadius.Text = Loc.tf("fmt_sector_range", km);
                 SendJs("set_sector_radius", new { meters = (int)(km * 1000) });
             };
-            sy += 38;
+            sy += 32;
 
-            // Koniyi araziye göre kırp: tepenin arkasında kalan kısımlar düşer
             chkSectorTerrain = new CheckBox();
             Loc.Reg(chkSectorTerrain, "chk_sector_terrain");
-            chkSectorTerrain.Location = new Point(10, sy);
-            chkSectorTerrain.Size = new Size(fullWidth - 25, 22);
+            chkSectorTerrain.Location = new Point(8, sy); chkSectorTerrain.Size = new Size(270, 24);
             chkSectorTerrain.Checked = false;
             chkSectorTerrain.CheckedChanged += (s, e) => {
                 numAntennaH.Enabled = chkSectorTerrain.Checked;
                 SendJs("toggle_sector_terrain", new { enabled = chkSectorTerrain.Checked });
             };
+            Ui.Chk(chkSectorTerrain);
             sy += 26;
 
             var lblAntH = new Label();
             Loc.Reg(lblAntH, "lbl_antenna_h");
-            lblAntH.Location = new Point(10, sy + 4);
-            lblAntH.Size = new Size(110, ctrlHeight);
-            lblAntH.TextAlign = ContentAlignment.MiddleLeft;
-
+            lblAntH.Location = new Point(8, sy + 4); lblAntH.Size = new Size(100, 20);
+            lblAntH.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblAntH);
             numAntennaH = new NumericUpDown();
-            numAntennaH.Location = new Point(125, sy);
-            numAntennaH.Size = new Size(60, ctrlHeight);
-            numAntennaH.Minimum = 2;
-            numAntennaH.Maximum = 200;
-            numAntennaH.Value = 30;
+            numAntennaH.Location = new Point(110, sy); numAntennaH.Size = new Size(60, ctrlHeight);
+            numAntennaH.Minimum = 2; numAntennaH.Maximum = 200; numAntennaH.Value = 30;
             numAntennaH.Enabled = false;
             numAntennaH.ValueChanged += (s, e) =>
                 SendJs("set_sector_antenna", new { meters = (int)numAntennaH.Value });
-
+            Ui.Num(numAntennaH);
             var lblAntUnit = new Label();
             Loc.Reg(lblAntUnit, "lbl_ant_unit");
-            lblAntUnit.Location = new Point(190, sy + 4);
-            lblAntUnit.Size = new Size(20, ctrlHeight);
-            sy += ctrlHeight + gap;
+            lblAntUnit.Location = new Point(176, sy + 4); lblAntUnit.Size = new Size(20, 20);
+            lblAntUnit.TextAlign = ContentAlignment.MiddleLeft; Ui.Lbl(lblAntUnit);
+            sy += 32;
+            secSector.Content.Controls.Add(chkAutoSectors);
+            secSector.Content.Controls.Add(chkSectorsAll);
+            secSector.Content.Controls.Add(lblSectorRadius);
+            secSector.Content.Controls.Add(sectorRadiusSlider);
+            secSector.Content.Controls.Add(chkSectorTerrain);
+            secSector.Content.Controls.Add(lblAntH);
+            secSector.Content.Controls.Add(numAntennaH);
+            secSector.Content.Controls.Add(lblAntUnit);
+            secSector.SetContentHeight(sy + 4);
 
-            // Tek anahtarla gerçek bina görünümü: Esri Uydu + 3D Arazi; kapatınca öncekine döner
-            chkSat3D = new CheckBox();
-            Loc.Reg(chkSat3D, "chk_sat3d");
-            chkSat3D.Location = new Point(10, sy);
-            chkSat3D.Size = new Size(fullWidth - 25, 22);
-            chkSat3D.Checked = false;
-            chkSat3D.CheckedChanged += ChkSat3D_CheckedChanged;
-            sy += 26;
+            RelayoutSections();
 
-            // Uydu/raster üstüne OSM bina extrusion'ları (kapsam OSM verisi kadardır)
-            chkSatBuildings = new CheckBox();
-            Loc.Reg(chkSatBuildings, "chk_sat_buildings");
-            chkSatBuildings.Location = new Point(10, sy);
-            chkSatBuildings.Size = new Size(fullWidth - 25, 22);
-            chkSatBuildings.Checked = false;
-            chkSatBuildings.CheckedChanged += (s, e) => SendSatBuildingsToggle(chkSatBuildings.Checked);
-            sy += 26;
 
-            // Manuel gölgeleme (Güneş/Ay ışığı kapalıyken geçerli)
-            lblShadeTone = new Label();
-            Loc.Reg(lblShadeTone, "lbl_shade_tone");
-            lblShadeTone.Location = new Point(10, sy + 4);
-            lblShadeTone.Size = new Size(80, ctrlHeight);
-            lblShadeTone.TextAlign = ContentAlignment.MiddleLeft;
 
-            cmbShadeTone = new ComboBox();
-            cmbShadeTone.Location = new Point(95, sy);
-            cmbShadeTone.Size = new Size(130, ctrlHeight);
-            cmbShadeTone.DropDownStyle = ComboBoxStyle.DropDownList;
-            PopulateCombo(cmbShadeTone, ShadeToneKeys);
-            cmbShadeTone.SelectedIndex = 0;
-            cmbShadeTone.SelectedIndexChanged += (s, e) => SendHillshadeStyle();
-            sy += ctrlHeight + gap;
 
-            lblShadeDir = new Label();
-            lblShadeDir.Text = Loc.tf("fmt_light_dir", 335);
-            lblShadeDir.Location = new Point(10, sy + 4);
-            lblShadeDir.Size = new Size(100, ctrlHeight);
-            lblShadeDir.TextAlign = ContentAlignment.MiddleLeft;
-
-            shadeDirSlider = new TrackBar();
-            shadeDirSlider.Location = new Point(115, sy - 2);
-            shadeDirSlider.Size = new Size(fullWidth - 130, 40);
-            shadeDirSlider.Minimum = 0;
-            shadeDirSlider.Maximum = 359;
-            shadeDirSlider.Value = 335;
-            shadeDirSlider.TickFrequency = 45;
-            shadeDirSlider.ValueChanged += (s, e) => {
-                lblShadeDir.Text = Loc.tf("fmt_light_dir", shadeDirSlider.Value);
-                SendHillshadeStyle();
-            };
-            sy += 38;
-
-            lblShadeInt = new Label();
-            lblShadeInt.Text = Loc.tf("fmt_shadow_int", 50);
-            lblShadeInt.Location = new Point(10, sy + 4);
-            lblShadeInt.Size = new Size(100, ctrlHeight);
-            lblShadeInt.TextAlign = ContentAlignment.MiddleLeft;
-
-            shadeIntSlider = new TrackBar();
-            shadeIntSlider.Location = new Point(115, sy - 2);
-            shadeIntSlider.Size = new Size(fullWidth - 130, 40);
-            shadeIntSlider.Minimum = 5;
-            shadeIntSlider.Maximum = 100;
-            shadeIntSlider.Value = 50;
-            shadeIntSlider.TickFrequency = 10;
-            shadeIntSlider.ValueChanged += (s, e) => {
-                lblShadeInt.Text = Loc.tf("fmt_shadow_int", shadeIntSlider.Value);
-                SendHillshadeStyle();
-            };
-            sy += 38;
-
-            var btnRoute = new Button();
-            Loc.Reg(btnRoute, "btn_route");
-            btnRoute.Location = new Point(10, sy);
-            btnRoute.Size = new Size(fullWidth - 25, 30);
-            btnRoute.Click += BtnRoute_Click;
-
-            grpStyle.Controls.Add(lblMapSt);
-            grpStyle.Controls.Add(cmbMapStyle);
-            grpStyle.Controls.Add(lblCol);
-            grpStyle.Controls.Add(btnColor);
-            grpStyle.Controls.Add(lblColor);
-            grpStyle.Controls.Add(lblW);
-            grpStyle.Controls.Add(numWeight);
-            grpStyle.Controls.Add(lblType);
-            grpStyle.Controls.Add(cmbLineType);
-            grpStyle.Controls.Add(lblOp);
-            grpStyle.Controls.Add(opacitySlider);
-            grpStyle.Controls.Add(lblOpacityVal);
-            grpStyle.Controls.Add(chkArrowhead);
-            grpStyle.Controls.Add(lblPinSt);
-            grpStyle.Controls.Add(cmbPinStyle);
-            grpStyle.Controls.Add(chkTerrain);
-            grpStyle.Controls.Add(chkViewportFilter);
-            grpStyle.Controls.Add(chkAutoFrame);
-            grpStyle.Controls.Add(lblExaggeration);
-            grpStyle.Controls.Add(exaggerationSlider);
-            grpStyle.Controls.Add(chkSunlight);
-            grpStyle.Controls.Add(chkAutoSectors);
-            grpStyle.Controls.Add(chkSectorsAll);
-            grpStyle.Controls.Add(lblSectorRadius);
-            grpStyle.Controls.Add(sectorRadiusSlider);
-            grpStyle.Controls.Add(chkSectorTerrain);
-            grpStyle.Controls.Add(lblAntH);
-            grpStyle.Controls.Add(numAntennaH);
-            grpStyle.Controls.Add(lblAntUnit);
-            grpStyle.Controls.Add(chkSat3D);
-            grpStyle.Controls.Add(chkSatBuildings);
-            grpStyle.Controls.Add(lblShadeTone);
-            grpStyle.Controls.Add(cmbShadeTone);
-            grpStyle.Controls.Add(lblShadeDir);
-            grpStyle.Controls.Add(shadeDirSlider);
-            grpStyle.Controls.Add(lblShadeInt);
-            grpStyle.Controls.Add(shadeIntSlider);
-            grpStyle.Controls.Add(btnRoute);
-            grpStyle.Height = sy + 42;
-            yPos += grpStyle.Height + gap;
-            
-            // Paneli doldur
-            controlPanel.Controls.Add(grpLayers);
-            controlPanel.Controls.Add(grpTime);
-            controlPanel.Controls.Add(grpStyle);
             
             // Status bar
             statusBar = new StatusStrip();
@@ -931,6 +861,7 @@ namespace MapsApp
             foreach (var layer in layers)
             {
                 var row = new Panel();
+                row.BackColor = Ui.FieldBg;
                 row.Location = new Point(2, ly);
                 row.Size = new Size(layerListPanel.Width - 6, 36);
                 row.Tag = layer;
@@ -955,6 +886,7 @@ namespace MapsApp
                 
                 // Görünürlük checkbox
                 var chkVis = new CheckBox();
+                Ui.Chk(chkVis);
                 chkVis.Checked = layer.Visible;
                 chkVis.Size = new Size(18, 18);
                 chkVis.Location = new Point(38, 9);
@@ -972,6 +904,7 @@ namespace MapsApp
                 lblName.Size = new Size(112, 20);
                 lblName.Font = new Font("Segoe UI", 8);
                 lblName.TextAlign = ContentAlignment.MiddleLeft;
+                lblName.ForeColor = Ui.Ink;
 
                 // Pin sayısı
                 var lblCnt = new Label();
@@ -979,10 +912,11 @@ namespace MapsApp
                 lblCnt.Location = new Point(60, 22);
                 lblCnt.Size = new Size(80, 12);
                 lblCnt.Font = new Font("Segoe UI", 7);
-                lblCnt.ForeColor = Color.Gray;
+                lblCnt.ForeColor = Ui.Muted;
 
                 // Simge seçici (Damla Pin modunda katman bazında uygulanır)
                 var cmbIcon = new ComboBox();
+                Ui.Cmb(cmbIcon);
                 cmbIcon.DropDownStyle = ComboBoxStyle.DropDownList;
                 cmbIcon.Items.AddRange(new string[] { Loc.t("icon_drop"), Loc.t("icon_phone"), Loc.t("icon_base") });
                 cmbIcon.Location = new Point(row.Width - 110, 6);
@@ -1003,6 +937,7 @@ namespace MapsApp
                 btnDel.Size = new Size(24, 24);
                 btnDel.Location = new Point(row.Width - 30, 6);
                 btnDel.FlatStyle = FlatStyle.Flat;
+                btnDel.BackColor = Ui.FieldBg;
                 btnDel.ForeColor = Color.Red;
                 btnDel.Font = new Font("Segoe UI", 8, FontStyle.Bold);
                 var capLayer = layer;
@@ -1087,7 +1022,33 @@ namespace MapsApp
             }
         }
 
-        private DateTime SliderToDate(TrackBar slider)
+        private CollapsibleSection AddSection(string titleKey, bool startExpanded)
+        {
+            var sec = new CollapsibleSection(titleKey, 295, startExpanded);
+            sec.Toggled += (v) => RelayoutSections();
+            _sections.Add(sec);
+            controlPanel.Controls.Add(sec);
+            return sec;
+        }
+
+        private void RelayoutSections()
+        {
+            // KOK NEDEN: Panel kaydirilmisken (ScrollControlIntoView / fare tekeri)
+            // cocuk Location ayari WinForms'ta ofsete yol aciyor -> bolumler asagi
+            // itilip ustte bosluk birikiyor. Cozum: yerlesimi kaydirmasiz durumda yap.
+            Point saved = controlPanel.AutoScrollPosition;
+            controlPanel.AutoScrollPosition = new Point(0, 0);   // kaydirmasiz duruma al
+            int y = _sectionsTopY;
+            foreach (var sec in _sections)
+            {
+                sec.Location = new Point(5, y);
+                y += sec.Height + 8;
+            }
+            controlPanel.AutoScrollPosition = saved;             // kullanici kaydirmasini geri yukle
+            controlPanel.Invalidate(true);                        // tum alt kontrolleri tazele
+        }
+
+        private DateTime SliderToDate(DarkSlider slider)
         {
             double ratio = (double)slider.Value / slider.Maximum;
             return minDate.AddMilliseconds((maxDate - minDate).TotalMilliseconds * ratio);
