@@ -1,3 +1,5 @@
+![MapsApp](docs/logo.png)
+
 # MapsApp
 
 A **3D map viewer and geospatial-analysis toolkit** for Windows. Plot KML/KMZ
