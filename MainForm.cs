@@ -65,7 +65,7 @@ namespace MapsApp
         static readonly string[] MapStyleKeys = {
             "style_osm", "style_opentopo", "style_esri_sat", "style_esri_street", "style_esri_topo",
             "style_esri_gray", "style_esri_natgeo",
-            "style_cyclosm", "style_osm_humanitarian", "style_wikimedia",
+            "style_cyclosm", "style_osm_humanitarian",
             "style_vector_liberty", "style_vector_bright", "style_vector_positron"
         };
         static readonly string[] LineTypeKeys = { "line_solid", "line_dashed", "line_dotted" };

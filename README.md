@@ -58,8 +58,8 @@ adjustable light direction.*
 - **KML / KMZ import** with layered points, tracks and shapes; per-item
   visibility and deletion in the Drawings list.
 - **UYAP HTS (`.xlsx`) coordinate import** — bring case coordinates straight in.
-- **13 basemaps**: OpenStreetMap, OpenTopoMap, Esri Satellite / Street / Topo /
-  Gray / NatGeo, CyclOSM, OSM Humanitarian, Wikimedia and the OpenFreeMap
+- **12 basemaps**: OpenStreetMap, OpenTopoMap, Esri Satellite / Street / Topo /
+  Gray / NatGeo, CyclOSM, OSM Humanitarian and the OpenFreeMap
   vector styles (Liberty, Bright, Positron).
 - **Time filter** with a shift window for plotting data over time.
 - Point styling, pin styles and per-layer visibility.
