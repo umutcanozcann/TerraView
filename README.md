@@ -166,4 +166,4 @@ tiles are fetched from public tile servers. No telemetry, no accounts.
 
 ## License
 
-Proprietary — © HopeTech. All rights reserved.
+Proprietary — © HopeTech. All rights reserved. See [LICENSE](LICENSE): you may read the source and install and use the official release builds; copying, modification and redistribution require written permission.
