@@ -23,3 +23,17 @@ WebView2Data.*_old_*/
 
 # Yayın arşivleri (release asset olarak yüklenir, depoya girmez)
 *.zip
+
+# Baz istasyonu veritabanı ve türevleri: bu depoya hiçbir biçimde girmez
+BStation*
+*bstation*
+*.sqlite
+*.sqlite3
+*.db3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Veri arşivleri
+*.rar
+*.7z
