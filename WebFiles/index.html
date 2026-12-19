@@ -1075,20 +1075,19 @@
         // ==================== HARİTA STİLİ DEĞİŞTİRME ====================
         
         var mapStyles = [
-            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', attr: '&copy; OpenStreetMap (DE)' },
-            { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: '&copy; OpenTopoMap' },
+            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, tiles: openstreetmap.de' },
+            { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM; style &copy; OpenTopoMap (CC-BY-SA)' },
             { name: 'Esri Uydu', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
             { name: 'Esri Sokak', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
             { name: 'Esri Topo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
             { name: 'Esri Gri', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
             { name: 'Esri NatGeo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri / NatGeo' },
-            { name: 'CyclOSM', url: 'https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr: '&copy; CyclOSM' },
-            { name: 'OSM Humanitarian', url: 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', attr: '&copy; OSM / HOT' },
-            { name: 'Wikimedia', url: 'https://maps.wikimedia.org/osm-intl/{z}/{x}/{y}.png', attr: '&copy; Wikimedia' },
+            { name: 'CyclOSM', url: 'https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; style &copy; CyclOSM, tiles: OpenStreetMap France' },
+            { name: 'OSM Humanitarian', url: 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; style &copy; Humanitarian OSM Team, tiles: OpenStreetMap France' },
             // Vektör stiller: yazılar istemcide çizilir -> harita döndürülünce dik kalır, DPI'da jilet keskin
-            { name: t('style_vector_liberty'), styleUrl: 'https://tiles.openfreemap.org/styles/liberty', attr: '&copy; OpenFreeMap' },
-            { name: t('style_vector_bright'), styleUrl: 'https://tiles.openfreemap.org/styles/bright', attr: '&copy; OpenFreeMap' },
-            { name: t('style_vector_positron'), styleUrl: 'https://tiles.openfreemap.org/styles/positron', attr: '&copy; OpenFreeMap' }
+            { name: t('style_vector_liberty'), styleUrl: 'https://tiles.openfreemap.org/styles/liberty', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
+            { name: t('style_vector_bright'), styleUrl: 'https://tiles.openfreemap.org/styles/bright', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
+            { name: t('style_vector_positron'), styleUrl: 'https://tiles.openfreemap.org/styles/positron', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }
         ];
 
         var currentMapStyleIdx = 0;
