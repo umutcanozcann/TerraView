@@ -20,31 +20,6 @@ until you need them.
 
 ---
 
-## Screenshots
-
-![Terrain-aware sector coverage on 3D relief](docs/screenshots/sector-cones-3d.png)
-*Terrain-aware sector coverage on 3D relief: unobstructed sectors in green,
-obstructed ones in red.*
-
-![Sector Analysis controls](docs/screenshots/sector-panel.png)
-*Sector Analysis controls: auto-draw cones, sector range, antenna height and
-the terrain-obstacle (line-of-sight) option.*
-
-![2D topographic relief](docs/screenshots/topo-relief.png)
-*2D topographic relief (OpenTopoMap) for reading terrain without switching to 3D.*
-
-![3D terrain mode](docs/screenshots/terrain-3d.png)
-*3D terrain mode: relief with hillshade, elevation exaggeration and an
-adjustable light direction.*
-
-![Pins under sector cones](docs/screenshots/sector-cones-pins.png)
-*Imported pins and an incident marker under sector cones on 3D terrain.*
-
-![Drawn shapes over coverage](docs/screenshots/shape-coverage.png)
-*Drawn shapes with labels: coverage analysis around a marked observation area.*
-
----
-
 ## Features
 
 ### Interface
