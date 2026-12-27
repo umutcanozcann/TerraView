@@ -7,14 +7,14 @@ data, import case coordinates, explore terrain relief and 3D buildings, draw
 routes and shapes, and run visibility analysis — line-of-sight, viewshed and
 terrain-aware sector coverage — on an interactive, multi-basemap map.
 
-TerraView (renamed from MapsApp in v1.3.0) opens on a clean street map in English; a 3D satellite view with terrain
-relief is one checkbox away whenever you need elevation and imagery. The sidebar
+TerraView (renamed from MapsApp in v1.3.0) opens on a clean street map in English; a 3D view with terrain
+relief is one checkbox away whenever you need elevation. The sidebar
 is a modern dark panel of **collapsible sections** that stay out of the way
 until you need them.
 
 | | |
 |---|---|
-| **Latest release** | [v1.3.0](../../releases/tag/v1.3.0) — `TerraView_1.3.0_Windows_x64.zip` |
+| **Latest release** | [v1.3.1](../../releases/tag/v1.3.1) — `TerraView_1.3.1_Windows_x64.zip` |
 | **Platform** | Windows 10 (1809+) / 11, x64, portable (no installer, no admin rights) |
 | **Interface** | English / Turkish, switched at runtime, remembered across restarts |
 
@@ -33,19 +33,16 @@ until you need them.
 - **KML / KMZ import** with layered points, tracks and shapes; per-item
   visibility and deletion in the Drawings list.
 - **UYAP HTS (`.xlsx`) coordinate import** — bring case coordinates straight in.
-- **12 basemaps**: OpenStreetMap, OpenTopoMap, Esri Satellite / Street / Topo /
-  Gray / NatGeo, CyclOSM, OSM Humanitarian and the OpenFreeMap
-  vector styles (Liberty, Bright, Positron).
+- **5 basemaps**: OpenStreetMap, OpenTopoMap and the OpenFreeMap vector styles
+  (Liberty, Bright, Positron).
 - **Time filter** with a shift window for plotting data over time.
 - Point styling, pin styles and per-layer visibility.
 
 ### 3D and terrain
-- **3D on demand**: satellite imagery, terrain relief and a tilted camera with
-  a single checkbox.
+- **3D on demand**: terrain relief and a tilted camera with a single checkbox.
 - **3D buildings** extruded from OpenStreetMap data.
 - **Hillshade, fog and elevation exaggeration** controls; adjustable light
   direction and shadow intensity for realistic relief.
-- Satellite 3D view (Esri imagery + terrain) as a one-click mode.
 
 ### Spatial analysis
 - **Route drawing** and distance measurement between points.
@@ -73,7 +70,7 @@ until you need them.
 
 ## Installation
 
-1. Download **`TerraView_1.3.0_Windows_x64.zip`** from
+1. Download **`TerraView_1.3.1_Windows_x64.zip`** from
    [Releases](../../releases).
 2. Extract the ZIP to any folder.
 3. Run **`TerraView.exe`**.
@@ -84,7 +81,7 @@ map UI under `WebFiles/`) sits next to the executable.
 Verify the download:
 
 ```bat
-certutil -hashfile TerraView_1.3.0_Windows_x64.zip SHA256
+certutil -hashfile TerraView_1.3.1_Windows_x64.zip SHA256
 ```
 
 ---
@@ -98,7 +95,7 @@ certutil -hashfile TerraView_1.3.0_Windows_x64.zip SHA256
   sun/moon light.
 - **Drawing Style** — line colour, width, type, opacity, arrowheads, pin style;
   open Route Analysis.
-- **3D Terrain** — 3D relief, satellite 3D, 3D buildings, shade tone, light
+- **3D Terrain** — 3D relief, 3D buildings, shade tone, light
   direction and shadow intensity.
 - **Sector Analysis** — auto-draw sector cones, range, antenna height and the
   terrain-obstacle option.
@@ -116,7 +113,7 @@ certutil -hashfile TerraView_1.3.0_Windows_x64.zip SHA256
   msbuild MapsApp.csproj -p:Configuration=Release -p:Platform=x64
   ```
 
-- Output: `bin\x64\Release\MapsApp.exe` plus the `WebFiles\` folder (copy both
+- Output: `bin\x64\Release\TerraView.exe` plus the `WebFiles\` folder (copy both
   together).
 
 ---
@@ -134,11 +131,11 @@ certutil -hashfile TerraView_1.3.0_Windows_x64.zip SHA256
 
 ## Privacy
 
-MapsApp runs locally. Your KML/KMZ/HTS files stay on your machine; only map
+TerraView runs locally. Your KML/KMZ/HTS files stay on your machine; only map
 tiles are fetched from public tile servers. No telemetry, no accounts.
 
 ---
 
 ## License
 
-Proprietary — © HopeTech. All rights reserved. See [LICENSE](LICENSE): you may read the source and install and use the official release builds; copying, modification and redistribution require written permission.
+Proprietary — © HopeTech. All rights reserved. See [LICENSE](LICENSE): you may read the source and install and use the official release builds; copying, modification and redistribution require written permission. Third-party components and map data: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

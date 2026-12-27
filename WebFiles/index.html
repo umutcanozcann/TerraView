@@ -27,6 +27,14 @@
         
         #map { width: 100%; height: 100%; }
         
+        .credit-box {
+            max-width: 560px; background: rgba(255,255,255,0.85); color: #222;
+            font: 11px/1.4 "Segoe UI", Arial, sans-serif; padding: 2px 6px; border-radius: 3px;
+        }
+        .credit-box a { color: #1a4f8a; text-decoration: none; }
+        .credit-box summary { cursor: pointer; }
+        .credit-box details[open] { max-height: 220px; overflow-y: auto; }
+
         #overlay-info {
             position: absolute; bottom: 30px; left: 12px;
             background: rgba(0, 0, 0, 0.75); color: white;
@@ -554,10 +562,12 @@
                 maxZoom: 20,
                 minZoom: 2,
                 maxPitch: 85,
-                pitch: 0
+                pitch: 0,
+                attributionControl: false
             });
             
             map.addControl(new maplibregl.NavigationControl(), 'top-right');
+            map.addControl(creditControl, 'bottom-right');
             map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
             
             map.on('load', function() {
@@ -882,6 +892,7 @@
 
         function toggleSatBuildings(enabled) {
             window._satBuildingsOn = enabled;
+            renderCredits();
             if (!map) return;
             if (enabled) {
                 addSatBuildings();
@@ -896,6 +907,7 @@
         }
 
         // ==================== GÜNEŞ / AY IŞIĞI (astronomik) ====================
+        // SunCalc'tan uyarlandı: (c) Volodymyr Agafonkin, BSD-2-Clause (bkz. THIRD-PARTY-NOTICES.md).
         // SunCalc algoritması (Meeus tabanlı yaklaşım): Güneş ~0.01°, Ay ~1° doğruluk.
         var AST_RAD = Math.PI / 180;
         function astDays(date) { return date.valueOf() / 86400000 - 0.5 + 2440588 - 2451545; }
@@ -953,8 +965,8 @@
             if (sunAlt > 0) {
                 // GÜNDÜZ: gölge yönü güneşin azimutu; alçak güneş = uzun/koyu gölge
                 dir = (sp.azimuth / AST_RAD + 180) % 360;
-                var t = Math.min(1, sunAlt / 60);
-                exag = 0.75 - 0.45 * t;
+                var hi = Math.min(1, sunAlt / 60);   // 't' çeviri işlevinin adı; burada kullanılamaz
+                exag = 0.75 - 0.45 * hi;
                 shadow = sunAlt < 12 ? '#5f3d2e' : '#4f4a40';       // doğum/batımda sıcak ton
                 highlight = sunAlt < 12 ? '#ffe8cf' : '#ffffff';
                 srcTxt = t('sun'); altShown = sunAlt;
@@ -1016,6 +1028,7 @@
             if (!map) return;
             if (typeof exaggeration === 'number') currentExaggeration = exaggeration;
             window._terrainOn = enabled; // stil geçişinde geri yükleme için
+            if (enabled) markTerrainUsed();
 
             if (enabled) {
                 // DEM source ekle (ücretsiz AWS Terrarium)
@@ -1036,12 +1049,9 @@
                 addHillshade();
                 
                 // Gökyüzü katmanı (estetik)
-                map.setFog({
-                    color: '#e5e8ec',
-                    'high-color': '#b8c8dc',
-                    'horizon-blend': 0.2,
-                    'space-color': '#1a1a2e',
-                    'star-intensity': 0.15
+                map.setSky({
+                    'sky-color': '#b8c8dc', 'horizon-color': '#e5e8ec', 'fog-color': '#e5e8ec',
+                    'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.8
                 });
                 
                 logToCSharp('info', '3D arazi aktif');
@@ -1058,7 +1068,7 @@
             } else {
                 // Araziyi kapat
                 map.setTerrain(null);
-                map.setFog(null);
+                map.setSky({});
                 removeHillshade();
 
                 if (map.getSource('terrain-dem')) {
@@ -1072,22 +1082,60 @@
             }
         }
         
+        // ==================== KAYNAK BİLGİSİ (attribution) ====================
+        // Altlık haritanın kaynağı her zaman açık durur. Yükseklik verisi bir kez kullanıldıysa
+        // (3D arazi, görüş hattı, görüş alanı) onun kaynakları da eklenir.
+        var TERRAIN_SOURCES = [
+            'Terrain tiles: Mapzen / Tilezen (Joerd), hosted on AWS Open Data.',
+            'ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736;',
+            'Australia terrain data &copy; Commonwealth of Australia (Geoscience Australia) 2017;',
+            'Austria terrain data &copy; offene Daten &Ouml;sterreichs &ndash; Digitales Gel&auml;ndemodell (DGM) &Ouml;sterreich;',
+            'Canada terrain data contains information licensed under the Open Government Licence &ndash; Canada;',
+            'Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers;',
+            'Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration;',
+            'Mexico terrain data source: INEGI, Continental relief, 2016;',
+            'New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved);',
+            'Norway terrain data &copy; Kartverket;',
+            'United Kingdom terrain data &copy; Environment Agency copyright and/or database right 2015. All rights reserved;',
+            'United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.'
+        ];
+        var creditBox = null;
+        var creditControl = {
+            onAdd: function() {
+                creditBox = document.createElement('div');
+                creditBox.className = 'maplibregl-ctrl credit-box';
+                renderCredits();
+                return creditBox;
+            },
+            onRemove: function() { creditBox = null; }
+        };
+        function markTerrainUsed() {
+            if (window._terrainUsed) return;
+            window._terrainUsed = true;
+            renderCredits();
+        }
+        function renderCredits() {
+            if (!creditBox) return;
+            var st = mapStyles[currentMapStyleIdx] || mapStyles[0];
+            var html = st.attr;
+            if (window._satBuildingsOn && !st.styleUrl) html += ' | 3D buildings: ' + OFM_ATTR;
+            if (window._terrainUsed) {
+                html += '<details><summary>Terrain: Mapzen / Tilezen, USGS, Copernicus EU-DEM, NOAA and others</summary>' +
+                        TERRAIN_SOURCES.join('<br>') + '</details>';
+            }
+            creditBox.innerHTML = html;
+        }
+
         // ==================== HARİTA STİLİ DEĞİŞTİRME ====================
         
+        var OFM_ATTR = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
         var mapStyles = [
-            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, tiles: openstreetmap.de' },
-            { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM; style &copy; OpenTopoMap (CC-BY-SA)' },
-            { name: 'Esri Uydu', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
-            { name: 'Esri Sokak', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
-            { name: 'Esri Topo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
-            { name: 'Esri Gri', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri' },
-            { name: 'Esri NatGeo', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}', attr: '&copy; Esri / NatGeo' },
-            { name: 'CyclOSM', url: 'https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; style &copy; CyclOSM, tiles: OpenStreetMap France' },
-            { name: 'OSM Humanitarian', url: 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; style &copy; Humanitarian OSM Team, tiles: OpenStreetMap France' },
+            { name: 'OpenStreetMap', url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png', attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, tiles: <a href="https://www.openstreetmap.de/" target="_blank" rel="noopener">openstreetmap.de</a>' },
+            { name: 'OpenTopoMap', url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png', attr: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, SRTM | Map style: &copy; <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC-BY-SA</a>)' },
             // Vektör stiller: yazılar istemcide çizilir -> harita döndürülünce dik kalır, DPI'da jilet keskin
-            { name: t('style_vector_liberty'), styleUrl: 'https://tiles.openfreemap.org/styles/liberty', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
-            { name: t('style_vector_bright'), styleUrl: 'https://tiles.openfreemap.org/styles/bright', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
-            { name: t('style_vector_positron'), styleUrl: 'https://tiles.openfreemap.org/styles/positron', attr: '&copy; OpenFreeMap, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }
+            { name: t('style_vector_liberty'), styleUrl: 'https://tiles.openfreemap.org/styles/liberty', attr: OFM_ATTR },
+            { name: t('style_vector_bright'), styleUrl: 'https://tiles.openfreemap.org/styles/bright', attr: OFM_ATTR },
+            { name: t('style_vector_positron'), styleUrl: 'https://tiles.openfreemap.org/styles/positron', attr: OFM_ATTR }
         ];
 
         var currentMapStyleIdx = 0;
@@ -1171,16 +1219,13 @@
             var target = mapStyles[index];
             var current = mapStyles[currentMapStyleIdx] || mapStyles[0];
             currentMapStyleIdx = index;
+            renderCredits();
 
             // raster -> raster: mevcut hızlı yol (yalnız karo URL'si değişir, katmanlar yerinde kalır)
             if (!target.styleUrl && !current.styleUrl) {
                 var source = map.getSource('osm-tiles');
                 if (source) {
                     source.setTiles([target.url]);
-                    try {
-                        var attrEl = document.querySelector('.maplibregl-ctrl-attrib');
-                        if (attrEl) attrEl.innerHTML = target.attr;
-                    } catch(e) {}
                     logToCSharp('info', 'Harita stili: ' + target.name);
                     document.getElementById('overlay-info').textContent = 'Harita: ' + target.name + ' | ' + allPoints.length + ' pin';
                 }
@@ -1189,8 +1234,16 @@
 
             // Vektör içeren geçiş: tam stil değişimi + katmanları otomatik geri yükleme
             window._vecFontStack = target.styleUrl ? ['Noto Sans Regular'] : null;
-            map.setStyle(target.styleUrl ? target.styleUrl : makeRasterStyle(target));
-            restoreOverlaysWhenReady(0);
+            // Yeni stil inene kadar isStyleLoaded() ESKİ stil için true döner; geri yükleme bu yüzden
+            // yeni stilin 'style.load' olayını bekler (yoksa pin/çizim/arazi eski stille birlikte silinir).
+            if (window._onNewStyle) map.off('style.load', window._onNewStyle);
+            window._onNewStyle = function() {
+                map.off('style.load', window._onNewStyle);
+                window._onNewStyle = null;
+                restoreOverlaysWhenReady(0);
+            };
+            map.on('style.load', window._onNewStyle);
+            map.setStyle(target.styleUrl ? target.styleUrl : makeRasterStyle(target), { diff: false });
             logToCSharp('info', 'Harita stili (tam gecis): ' + target.name);
             document.getElementById('overlay-info').textContent = 'Harita: ' + target.name + ' | ' + allPoints.length + ' pin';
         }
@@ -2553,6 +2606,7 @@
         var demTiles = {};  // "z/x/y" -> {data: Uint8ClampedArray} | {err:true}
 
         function loadDemTile(z, x, y) {
+            markTerrainUsed();
             var key = z + '/' + x + '/' + y;
             if (demTiles[key]) return demTiles[key].promise;
             var entry = {};

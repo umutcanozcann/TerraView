@@ -51,10 +51,7 @@ namespace MapsApp
         private Label lblSectorRadius;
         private CheckBox chkSectorTerrain;
         private NumericUpDown numAntennaH;
-        private CheckBox chkSat3D;
         private CheckBox chkSatBuildings;
-        private int sat3DPrevStyleIdx = 0;      // Uydu 3D öncesi harita stili
-        private bool sat3DPrevTerrain = false;  // Uydu 3D öncesi 3D Arazi durumu
         private bool auto3dApplied = false;     // "3D'yi otomatik aç" yalnızca bir kez uygulansın
         private ComboBox cmbShadeTone;
         private DarkSlider shadeDirSlider, shadeIntSlider;
@@ -63,9 +60,7 @@ namespace MapsApp
         private ToolStripComboBox cmbLang;
         private int _pinCount = 0;
         static readonly string[] MapStyleKeys = {
-            "style_osm", "style_opentopo", "style_esri_sat", "style_esri_street", "style_esri_topo",
-            "style_esri_gray", "style_esri_natgeo",
-            "style_cyclosm", "style_osm_humanitarian",
+            "style_osm", "style_opentopo",
             "style_vector_liberty", "style_vector_bright", "style_vector_positron"
         };
         static readonly string[] LineTypeKeys = { "line_solid", "line_dashed", "line_dotted" };
@@ -408,14 +403,6 @@ namespace MapsApp
             exaggerationSlider.ValueChanged += ExaggerationSlider_ValueChanged;
             sy += 32;
 
-            chkSat3D = new CheckBox();
-            Loc.Reg(chkSat3D, "chk_sat3d");
-            chkSat3D.Location = new Point(8, sy); chkSat3D.Size = new Size(270, 24);
-            chkSat3D.Checked = false;
-            chkSat3D.CheckedChanged += ChkSat3D_CheckedChanged;
-            Ui.Chk(chkSat3D);
-            sy += 26;
-
             chkSatBuildings = new CheckBox();
             Loc.Reg(chkSatBuildings, "chk_sat_buildings");
             chkSatBuildings.Location = new Point(8, sy); chkSatBuildings.Size = new Size(270, 24);
@@ -467,7 +454,6 @@ namespace MapsApp
             sec3d.Content.Controls.Add(chkTerrain);
             sec3d.Content.Controls.Add(lblExaggeration);
             sec3d.Content.Controls.Add(exaggerationSlider);
-            sec3d.Content.Controls.Add(chkSat3D);
             sec3d.Content.Controls.Add(chkSatBuildings);
             sec3d.Content.Controls.Add(lblShadeTone);
             sec3d.Content.Controls.Add(cmbShadeTone);
@@ -678,6 +664,7 @@ namespace MapsApp
                 lblStatus.Text = Loc.t("status_webview_starting");
                 var env = await CreateWebViewEnvironmentResilient();
                 await webView.EnsureCoreWebView2Async(env);
+                Program.IdentifyApp(webView.CoreWebView2);
                 
                 string htmlPath = Path.Combine(Application.StartupPath, "WebFiles", "index.html");
                 if (!File.Exists(htmlPath))
@@ -1383,24 +1370,6 @@ namespace MapsApp
                 SendTerrainExaggeration(exaggeration);
         }
 
-        private void ChkSat3D_CheckedChanged(object sender, EventArgs e)
-        {
-            if (chkSat3D.Checked)
-            {
-                // Mevcut durumu sakla, sonra Esri Uydu (index 2) + 3D Arazi'yi kur.
-                // Mevcut combobox/checkbox olayları tetiklenir; tüm mesajlaşma onlardan akar.
-                sat3DPrevStyleIdx = cmbMapStyle.SelectedIndex;
-                sat3DPrevTerrain = chkTerrain.Checked;
-                cmbMapStyle.SelectedIndex = 2;
-                if (!chkTerrain.Checked) chkTerrain.Checked = true;
-            }
-            else
-            {
-                cmbMapStyle.SelectedIndex = sat3DPrevStyleIdx;
-                chkTerrain.Checked = sat3DPrevTerrain;
-            }
-        }
-
         private void ChkSunlight_CheckedChanged(object sender, EventArgs e)
         {
             // Güneş/Ay modu açıkken manuel gölge kontrolleri devre dışı (astronomi yönetir)
@@ -1517,13 +1486,10 @@ namespace MapsApp
             catch { }
         }
         
-        // "3D'yi otomatik aç": harita hazır olunca (JS 'map_ready' gönderir) Uydu 3D'yi bir kez etkinleştir.
-        // chkSat3D işaretlenir -> harita stili Esri Uydu olur + 3D Arazi açılır + pitch otomatik 45°'ye gider.
-        // OSM stil listesinde kalır; kullanıcı tek tıkla geri dönebilir.
         private void OnMapReady()
         {
             // 3D otomatik acma kapatildi: kullanici street map + English acilmasini istedi.
-            // 3D, chkSat3D kutusuyle manuel acilabilir.
+            // 3D, "3D Arazi" kutusuyla manuel acilabilir.
         }
         
         private object GetCurrentStyle()

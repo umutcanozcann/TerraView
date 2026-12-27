@@ -260,6 +260,7 @@ namespace MapsApp
             {
                 var env = await MainForm.CreateWebViewEnvironmentResilient();
                 await webView.EnsureCoreWebView2Async(env);
+                Program.IdentifyApp(webView.CoreWebView2);
 
                 string htmlPath = Path.Combine(Application.StartupPath, "WebFiles", "index.html");
                 if (!File.Exists(htmlPath))

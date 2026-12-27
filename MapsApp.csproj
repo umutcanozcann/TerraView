@@ -97,6 +97,16 @@
     </Content>
   </ItemGroup>
   <ItemGroup>
+    <!-- Lisans metinleri her derlemede programın yanına gider -->
+    <Content Include="LICENSE">
+      <Link>LICENSE.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="THIRD-PARTY-NOTICES.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
     <Folder Include="x64\" />
   </ItemGroup>
   <Target Name="CopyWebView2Loader" AfterTargets="AfterBuild">

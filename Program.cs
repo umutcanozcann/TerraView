@@ -1,6 +1,14 @@
 using System;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("TerraView")]
+[assembly: AssemblyProduct("TerraView")]
+[assembly: AssemblyCompany("HopeTech")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Umut Can ÖZCAN (HopeTech). All rights reserved.")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace MapsApp
 {
@@ -28,6 +36,14 @@ namespace MapsApp
             catch { }
             try { SetProcessDPIAware(); }
             catch { }
+        }
+
+        // Harita sunucularının kullanım kuralları, isteği yapan uygulamanın User-Agent'ta açıkça
+        // tanıtılmasını ister.
+        internal static void IdentifyApp(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+        {
+            core.Settings.UserAgent += " TerraView/" +
+                Assembly.GetExecutingAssembly().GetName().Version.ToString(3) + " (+https://hopetech.tr)";
         }
 
         [STAThread]
